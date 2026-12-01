@@ -1,0 +1,7 @@
+name: code-sweep
+description: Sweeps a repository for AI-era debt across code cleanup, performance, tests, and docs
+default: true
+
+targets:
+  - claude
+  - codex

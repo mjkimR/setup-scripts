@@ -1,0 +1,150 @@
+---
+name: code-sweep
+description: >-
+  Runs a periodic sweep of a repository's AI-written code and docs: MCP tool
+  surface, code cleanup including AI slop removal, performance, test
+  profiling, and doc drift, compression, and splitting. Use only when the user explicitly invokes
+  /code-sweep or $code-sweep.
+disable-model-invocation: true
+---
+
+# Code Sweep
+
+Sweep a repository for the debt that accumulates under AI-assisted work, one
+area at a time. The aim is better code health with behavior preserved, not a
+rewrite. A sweep that finds nothing worth changing is a legitimate result.
+
+## Start
+
+1. Ask, in one message, whichever of these the invocation text has not
+   answered, and wait:
+   - **Areas** (multi-select, no default): code cleanup, performance, tests,
+     docs. If docs is chosen, which of drift, compress, split. Offer MCP
+     surface too when the repository defines its own MCP server.
+   - **Scope**: whole repository, specific paths, or changes since a commit.
+   - **Mode**: `audit` (find and verify, change nothing) or `apply` (apply
+     `auto` findings, ask about `ask` findings, then apply the approved ones).
+2. Read the repository's agent guide and README for its test, lint, and check
+   commands. If no test command is documented, ask the user for one. If they
+   have none, record "no tests" and skip step 4 and every test comparison.
+3. Record `git status --short` as the pre-existing dirty set.
+4. Record the **baseline**: the full test command's pass/fail counts and wall
+   time. If the baseline already fails, show the failures and ask whether to
+   continue before touching anything.
+
+Done when the answers, the dirty set, and the baseline (command, counts, wall
+time, or "no tests") are recorded.
+
+## Orchestration
+
+- Delegate finding, verifying, and applying to subagents. Keep the plan, the
+  classification, and the user's decisions yourself.
+- Take conclusions from subagents, not file dumps. Give each one its scope,
+  the absolute path of the area's reference, the finding format from step 1
+  below, the Rules section, and the baseline with its test command.
+- Within an area, split the scope into path batches and run them in parallel.
+  Never give two concurrent subagents overlapping files to modify.
+- Run areas sequentially, in this order: MCP surface, code cleanup,
+  performance, tests, docs (drift, then compress, then split). Later areas
+  must see the code that earlier areas left; code cleanup also removes what
+  retired MCP tools leave behind.
+- Once work is delegated, wait for its result instead of redoing it.
+
+## Area references
+
+Pass the matching file to every subagent working that area, and read it
+yourself before classifying. Do not load references for unselected areas.
+
+| Area | Reference |
+| --- | --- |
+| MCP surface | [references/mcp-surface.md](references/mcp-surface.md) |
+| Code cleanup, including AI slop removal | [references/code-cleanup.md](references/code-cleanup.md) |
+| Performance | [references/performance.md](references/performance.md) |
+| Tests | [references/tests.md](references/tests.md) |
+| Docs: drift | [references/docs-drift.md](references/docs-drift.md) |
+| Docs: compress | [references/docs-compress.md](references/docs-compress.md) |
+| Docs: split | [references/docs-split.md](references/docs-split.md) |
+
+If `references/stacks/<stack>.md` exists for a stack the repository uses,
+pass it alongside the area reference; it adds detail and overrides generic
+items where they conflict.
+
+## Per-area flow
+
+1. **Find.** Finder subagents only report; they edit nothing. Each finding
+   carries `file:line`, evidence, the proposed change, and a proposed class.
+   Leave out issues the repository's configured formatter or linter already
+   enforces, and nitpicks. Done when every batch has returned.
+2. **Verify.** One fresh verifier subagent per area re-checks every deletion,
+   every `ask` candidate, and every doc-drift verdict against the code. It
+   starts from "refuted" and passes a finding only when the evidence holds. It
+   does not run the reference's Verify section; that runs in step 6. Drop
+   refuted findings without debate. Findings proposed as `auto` that delete
+   nothing skip this step; the test rerun covers them. Done when every
+   finding that needs it is passed or dropped.
+3. **Classify** each surviving finding by the reference's criteria:
+   - `auto`: evident, low risk, behavior preserved.
+   - `ask`: a judgment call, a behavior or public-interface change, or
+     unclear intent.
+   - `report`: too large, out of scope, or needs measurement first.
+4. **Ask** (apply mode). Before applying anything in the area, present its
+   `ask` findings in one message, in the format below, and wait. A reference
+   that defines its own plan format, such as MCP surface, uses that instead.
+   Done when every question has an answer.
+5. **Apply** `auto` and approved `ask` findings through subagents with
+   disjoint write scopes. Done when each applied finding appears in
+   `git diff`.
+6. **Verify the area.** Rerun the tests and compare with the baseline, and run
+   the reference's Verify section. If anything regressed, fix it or revert
+   that change by reversing the specific edit; never `git checkout` or
+   `git restore` a file in the pre-existing dirty set. Pass/fail must match;
+   wall time may exceed the baseline by noise (about 10% or a few seconds,
+   whichever is larger) or by time the area explains, such as un-skipped
+   tests. Done when the results hold, and record them as the baseline for
+   the next area.
+
+In audit mode, stop each area after step 3; an area with a plan format
+presents its plan, then stops.
+
+## Ask format
+
+Number the questions across the run. For each, give the finding with
+`file:line`, then a recommendation:
+
+```
+**<n>. <question>**
+Recommendation: <option>. <1-2 lines why.>
+```
+
+Compare options only when the choice is a real trade-off the user's
+priorities decide:
+
+```
+**<n>. <question>**
+- <option A>: pros … / cons …
+- <option B>: pros … / cons …
+Recommendation: <option>. <what would flip it.>
+```
+
+## Rules
+
+- Never commit. Leave changes in the working tree.
+- Never resolve a finding by adding ignore rules, suppressions, or skips.
+- Never weaken an assertion or delete a test to make a check pass.
+- Preserve unrelated working-tree changes.
+
+## Report
+
+End in the chat, in the conversation's language, with one section per area:
+
+- **Findings** (audit mode, every class): each with `file:line`, class, and
+  proposed change.
+- **Applied**: what changed, and in which files.
+- **Decided**: each `ask` finding and the user's decision.
+- **Report-only**: findings left for later, each with `file:line` and why.
+- **Files**: the files the area touched; flag any file also touched by
+  another area.
+- **Tests**: baseline versus final pass/fail counts and wall time.
+
+Areas with nothing to report say so in one line. Do not write the report to
+a file.

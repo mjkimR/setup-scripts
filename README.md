@@ -41,7 +41,7 @@ backups, and legacy sandbox compatibility.
 
 The **Sync AI Agent skills** option installs skills and their required CLI tools.
 Each skill's `meta.yaml` declares supported agents and default selection;
-`handoff` and `decision-brief` are selected by default.
+`handoff`, `decision-brief`, and `code-sweep` are selected by default.
 
 ```bash
 modules/agents/skills/install.sh            # interactive menu, or defaults without a TTY
@@ -51,6 +51,7 @@ modules/agents/skills/install.sh handoff    # one skill
 
 | Skill | Agents | Purpose |
 | --- | --- | --- |
+| `code-sweep` | Claude Code, Codex | Sweep a repository for AI-era debt: MCP tool surface, cleanup and AI slop, performance, tests, docs. |
 | `decision-brief` | Claude Code, Codex | Recommend on pending decisions; compare options only for real trade-offs. |
 | `handoff` | Claude Code | Write a portable session handoff document. |
 | `orchestrate` | Antigravity, Claude Code, Codex | Act as an orchestrator that delegates hands-on work to subagents. |
@@ -75,7 +76,7 @@ and reviews. No clipboard or Google account connection is required.
 
 The installer links entire skill directories, including Claude's invocation
 setting in `SKILL.md` and Codex's policy in `agents/openai.yaml`. The research
-skills, `decision-brief`, and `orchestrate` disable implicit invocation in both hosts; `meta.yaml`'s `default` only
+skills, `code-sweep`, `decision-brief`, and `orchestrate` disable implicit invocation in both hosts; `meta.yaml`'s `default` only
 controls installation selection, not invocation.
 
 Git commit gates and hooks are managed by `devkit-gates`.
