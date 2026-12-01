@@ -128,8 +128,18 @@ Every brief carries:
 - Leave out issues the repository's configured formatter or linter already
   enforces.
 - Return one entry per finding: `file:line`, evidence, proposed change,
-  proposed class, and any fields the reference's Classify or Plan section
-  requires. Return "none" when nothing qualifies.
+  priority, proposed class, and any fields the reference's Classify or Plan
+  section requires. Return "none" when nothing qualifies.
+- Priority, by consequence, not by how serious it sounds:
+  - `P1`: a real bug, security or data-loss risk; a measured performance
+    problem; doc drift that misleads a person or agent acting on it; a test
+    that proves nothing; MCP tool overlap that confuses agents.
+  - `P2`: maintainability debt with a clear payoff, such as duplicated or
+    dead code, slow tests, or bloated docs.
+  - Anything below `P2` is a nitpick; leave it out.
+- Priority says how much a fix matters; class says how risky it is to
+  apply. Rate them independently. MCP necessity ratings are a third,
+  separate axis.
 - Classes, where the reference does not decide:
   - `auto`: evident, low risk, behavior preserved.
   - `ask`: a judgment call, a behavior or public-interface change, or
@@ -163,11 +173,11 @@ batches.
 
 ## Ask format
 
-Number the questions across the run. For each, give the finding with
-`file:line`, then a recommendation:
+Number the questions across the run, `P1` questions first. For each, give
+the finding with `file:line`, then a recommendation:
 
 ```
-**<n>. <question>**
+**<n>. [P1|P2] <question>**
 Recommendation: <option>. <1-2 lines why.>
 ```
 
@@ -175,7 +185,7 @@ Compare options only when the choice is a real trade-off the user's
 priorities decide:
 
 ```
-**<n>. <question>**
+**<n>. [P1|P2] <question>**
 - <option A>: pros … / cons …
 - <option B>: pros … / cons …
 Recommendation: <option>. <what would flip it.>
@@ -184,7 +194,8 @@ Recommendation: <option>. <what would flip it.>
 ## Rules
 
 - Zero findings is a valid result. Reference checklists are places to look,
-  not quotas; do not pad a report to show effort.
+  not quotas; do not pad a report to show effort. Zero `P1` findings means
+  the sweep has converged; do not raise a finding's priority to avoid that.
 - Report a finding only when fixing it improves correctness, performance,
   maintainability, or what a reader relies on. Renames for taste, rewording,
   reordering, and style preferences are nitpicks; leave them out.
@@ -197,10 +208,14 @@ Recommendation: <option>. <what would flip it.>
 
 ## Report
 
-End in the chat, in the conversation's language, with one section per area:
+End in the chat, in the conversation's language. Open with one line counting
+the verified findings across the run, such as `P1: 0, P2: 4`. When `P1` is 0,
+say the sweep has converged and another run is not needed; chasing `P2` to
+zero invites over-cleanup. Then one section per area, listing findings `P1`
+first:
 
-- **Findings** (audit mode, every class): each with `file:line`, class, and
-  proposed change.
+- **Findings** (audit mode, every class): each with `file:line`, priority,
+  class, and proposed change.
 - **Applied**: what changed, and in which files.
 - **Decided**: each `ask` finding and the user's decision.
 - **Report-only**: findings left for later, each with `file:line` and why.
