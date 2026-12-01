@@ -92,9 +92,9 @@ Rate each tool and each parameter by necessity:
 
 | Rating | Meaning | Action in the plan |
 | --- | --- | --- |
-| 상 | Core and irreplaceable | Keep |
-| 중 | Needed, but overlapping or bloated | Merge, cut parameters, simplify |
-| 하 | Rarely used, or replaced by another tool | Remove |
+| High | Core and irreplaceable | Keep |
+| Medium | Needed, but overlapping or bloated | Merge, cut parameters, simplify |
+| Low | Rarely used, or replaced by another tool | Remove |
 
 Do not rate description and response findings: a description or response is
 not removable, only improvable. They go in the plan's cleanup table, labeled
@@ -131,11 +131,11 @@ Cleanup, for descriptions and responses:
 - Evidence: call counts, or reference `file:line`s, or "no usage data".
 - Affected clients: callers found in this repository plus known external
   consumers; "unknown" when the server is published.
-- Order necessity rows by rating, 하 first, then by impact; order cleanup
+- Order necessity rows by rating, Low first, then by impact; order cleanup
   rows by impact.
 - Recommend per row; the user approves rows, not the whole plan.
-- A 하 row with "no usage data" needs its own explicit confirmation by
-  number; a bulk approval such as "approve all 하" does not cover it.
+- A Low row with "no usage data" needs its own explicit confirmation by
+  number; a bulk approval such as "approve all Low" does not cover it.
 
 ## Guards
 
