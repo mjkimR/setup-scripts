@@ -3,8 +3,8 @@ name: code-sweep
 description: >-
   Runs a periodic sweep of a repository's AI-written code and docs: MCP tool
   surface, code cleanup including AI slop removal, performance, test
-  profiling, and doc drift, compression, and splitting. Use only when the user explicitly invokes
-  /code-sweep or $code-sweep.
+  profiling, and doc drift, compression, and splitting. Use only when the
+  user explicitly invokes /code-sweep or $code-sweep.
 disable-model-invocation: true
 ---
 
@@ -20,7 +20,9 @@ rewrite. A sweep that finds nothing worth changing is a legitimate result.
    answered, and wait:
    - **Areas** (multi-select, no default): code cleanup, performance, tests,
      docs. If docs is chosen, which of drift, compress, split. Offer MCP
-     surface too when the repository defines its own MCP server.
+     surface too when
+     `rg -l -g '!*.md' 'FastMCP\(|McpServer\(|@\w+\.tool\b|@\w+\.list_tools|\.add_tool\(|registerTool\(|ListToolsRequestSchema'`
+     finds the repository's own MCP server.
    - **Scope**: whole repository, specific paths, or changes since a commit.
    - **Mode**: `audit` (find and verify, change nothing) or `apply` (apply
      `auto` findings, ask about `ask` findings, then apply the approved ones).
@@ -29,11 +31,14 @@ rewrite. A sweep that finds nothing worth changing is a legitimate result.
    have none, record "no tests" and skip step 4 and every test comparison.
 3. Record `git status --short` as the pre-existing dirty set.
 4. Record the **baseline**: the full test command's pass/fail counts and wall
-   time. If the baseline already fails, show the failures and ask whether to
-   continue before touching anything.
+   time. If it already fails, show the failures and recommend fixing them
+   before the sweep, so every later comparison starts green. If the user
+   declines or the fix is not practical, record the failing test IDs and
+   compare by ID from then on: a fixed failure is fine, a new failure is a
+   regression even when the counts match.
 
 Done when the answers, the dirty set, and the baseline (command, counts, wall
-time, or "no tests") are recorded.
+time, and any failing test IDs, or "no tests") are recorded.
 
 ## Orchestration
 
@@ -53,7 +58,8 @@ time, or "no tests") are recorded.
 ## Area references
 
 Pass the matching file to every subagent working that area, and read it
-yourself before classifying. Do not load references for unselected areas.
+yourself before the area's Find step; some references direct the
+orchestrator. Do not load references for unselected areas.
 
 | Area | Reference |
 | --- | --- |
@@ -74,9 +80,14 @@ items where they conflict.
 1. **Find.** Finder subagents only report; they edit nothing. Each finding
    carries `file:line`, evidence, the proposed change, and a proposed class.
    Leave out issues the repository's configured formatter or linter already
-   enforces, and nitpicks. Done when every batch has returned.
-2. **Verify.** One fresh verifier subagent per area re-checks every deletion,
-   every `ask` candidate, and every doc-drift verdict against the code. It
+   enforces, and nitpicks. When the area ran in more than one batch, give
+   one subagent all batches' findings plus read access to the scope to find
+   what no single batch could see: duplicated functionality, shared-code
+   candidates, and overlaps across batches. Done when every batch, and that
+   cross-batch pass, has returned.
+2. **Verify.** One fresh verifier subagent per area re-checks every deletion
+   of code, tests, files, dependencies, or a whole doc section, every `ask`
+   candidate, and every doc-drift verdict against the code. It
    starts from "refuted" and passes a finding only when the evidence holds. It
    does not run the reference's Verify section; that runs in step 6. Drop
    refuted findings without debate. Findings proposed as `auto` that delete
@@ -97,7 +108,8 @@ items where they conflict.
 6. **Verify the area.** Rerun the tests and compare with the baseline, and run
    the reference's Verify section. If anything regressed, fix it or revert
    that change by reversing the specific edit; never `git checkout` or
-   `git restore` a file in the pre-existing dirty set. Pass/fail must match;
+   `git restore` a file in the pre-existing dirty set. Pass/fail must match,
+   apart from differences the reference's Verify section allows;
    wall time may exceed the baseline by noise (about 10% or a few seconds,
    whichever is larger) or by time the area explains, such as un-skipped
    tests. Done when the results hold, and record them as the baseline for

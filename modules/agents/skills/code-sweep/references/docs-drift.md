@@ -1,6 +1,7 @@
 # Docs Drift
 
-Find where documentation and code disagree, decide which side is wrong, and fix it.
+Find where documentation and code disagree, decide which side is wrong, and
+fix it.
 
 ## Find
 
@@ -43,17 +44,18 @@ Decide fix-code or fix-doc by the first rule that matches:
    the code behavior is tested or was changed on purpose (commit message, PR,
    ADR): **fix the doc**.
 3. STALE, and the code change was deliberate: **fix the doc**.
-4. A spec or design doc describes something never built: keep the intent, mark
-   it "Not yet implemented", and do not delete it.
+4. A spec or design doc other than an ADR describes something never built:
+   keep the intent, mark it "Not yet implemented", and do not delete it.
 5. MISSING for public behavior: **add the doc** next to related content.
    MISSING for internal behavior: add nothing.
 
-The verdict is yours; the class follows from which side changes. Rules 2, 3
-and 5 with clear evidence are `auto`, and so is rule 4. Rule 1 changes
+The finder proposes the verdict and the verifier checks it; the class follows
+from which side changes. Rules 2, 3 and 5 with clear evidence are `auto`, and
+so is rule 4. Rule 1 changes
 behavior, so applying its code fix is always `ask`; present the verdict and
 its evidence with the question.
 
-Classify as `ask` when:
+Classify as `ask`, even under rules 2-5, when:
 
 - No test, commit message or ADR shows which side is intended.
 - The code looks accidental, such as a refactor commit that never mentions

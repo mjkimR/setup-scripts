@@ -45,7 +45,8 @@ commonization; Structure; AI slop removal), Classify, Guards, Verify.
 - Compatibility leftovers with no caller: `_old`/`legacy`/`v1` names,
   re-exports kept "for compatibility", stubs marked deprecated or removed.
 - Unused dependencies: declared in the manifest, never imported.
-- Leftover files: `git ls-files | rg -i '(_v2|_new|_old|_copy|_backup|\.bak|scratch|debug_|tmp_|fix_)'`,
+- Leftover files:
+  `git ls-files | rg -i '(_v2|_new|_old|_copy|_backup)(\.[^/]*)?$|\.bak$|(^|/)(scratch|debug_|tmp_|fix_)[^/]*$'`,
   ad-hoc scripts at the repository root, and committed generated output that
   `.gitignore` should cover. Outside a tool's reach, count references by
   basename with `rg -n -F '<basename>'`.
@@ -88,7 +89,7 @@ Record each candidate with a confidence tier:
 - Commented-out code:
   `rg -n '^\s*(#|//)\s*(def |class |return |import |if .*:|for .* in |const |let |function )'`.
 - Placeholders and stubs:
-  `rg -n -i 'in a real (implementation|app)|for now|simplified|placeholder|mock (data|impl)|NotImplementedError'`.
+  `rg -n -i -g '!*.md' 'in a real (implementation|app)|for now|simplified|placeholder (implementation|logic|value|data)|mock (data|impl)|NotImplementedError'`.
   Inventory `TODO|FIXME|HACK|XXX` with their age from `git blame`.
 - Debug leftovers no linter rule covers: `breakpoint()`, `pdb`, `debugger`,
   `dbg!`, `console.log`, and `print(` outside CLI output paths.
@@ -111,13 +112,15 @@ Record each candidate with a confidence tier:
 
 ## Classify
 
+A finding that matches both an `auto` and an `ask` item is `ask`.
+
 - `auto`:
   - Unused code at the 100% tier.
   - Commented-out code with no explanatory note beside it; git keeps the
     history.
   - Debugger statements: `breakpoint()`, `pdb`, `debugger`, `dbg!`.
-  - Slop removal that only touches comments, formatting or redundant guards
-    on provably internal paths.
+  - Slop removal that only touches comments or redundant guards on provably
+    internal paths.
   - Flattening that keeps behavior.
   - Replacing a raw value with an existing constant.
 - `ask`:
@@ -142,6 +145,7 @@ Record each candidate with a confidence tier:
   - Architectural duplication that needs a redesign.
   - Splits driven by divergent change.
   - Anything that needs new tests before it is safe to change.
+- Anything not listed here is `ask`.
 
 ## Guards
 

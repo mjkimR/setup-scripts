@@ -1,6 +1,10 @@
 # MCP Surface
 
-Rate everything an agent reads from the repository's own MCP server, then plan how to shrink and sharpen it.
+Rate everything an agent reads from the repository's own MCP server, then
+plan how to shrink and sharpen it.
+
+Contents: Find (Locate the surface; Usage evidence; Tools; Parameters;
+Descriptions; Responses), Classify, Plan, Guards, Verify.
 
 ## Find
 
@@ -8,7 +12,8 @@ Rate everything an agent reads from the repository's own MCP server, then plan h
 
 Find every tool the server exposes before rating any of them:
 
-- Registration patterns: `rg -n '@mcp\.tool|@server\.tool|server\.tool\(|registerTool\(|server\.setRequestHandler\(ListToolsRequestSchema|"tools/list"'`.
+- Registration patterns:
+  `rg -n '@mcp\.tool|@server\.tool|server\.tool\(|\.add_tool\(|registerTool\(|@\w+\.list_tools|server\.setRequestHandler\(ListToolsRequestSchema|"tools/list"'`.
 - Follow each hit to the tool's name, description, input schema, output
   shape, and annotations (`readOnlyHint`, `destructiveHint`, `idempotentHint`,
   `openWorldHint`; see `ToolAnnotations` in the MCP schema,
@@ -27,7 +32,9 @@ Collect this per tool before rating:
    rates, and which parameters vary across calls.
 2. Otherwise, static references: `rg -n '<tool_name>'` across tests, prompts,
    skills, agent guides, and docs, excluding the definition itself.
-3. A rating with neither source says "no usage data".
+3. "No usage data" means no call logs or telemetry and zero static
+   references outside the definition. Write exactly that in the Evidence
+   column.
 
 ### Tools
 
@@ -58,8 +65,8 @@ Collect this per tool before rating:
 
 ### Descriptions
 
-- Verbose: restates the schema, narrates implementation, or carries filler.
-  Check against `references/docs-compress.md` filler patterns.
+- Verbose: restates the schema, narrates implementation, or carries filler
+  such as pre-announcements, "please note", or inflated adjectives.
 - Indistinguishable: two descriptions an agent could not choose between.
   Read them side by side without the names.
 - Missing when-to-use: no trigger, no contrast with the nearest sibling tool,
@@ -74,44 +81,61 @@ Collect this per tool before rating:
   path, and sample a real response when the server can run.
 - Unbounded lists: no pagination, limit, or truncation with a note telling
   the agent how to narrow the query.
-- No concise option where responses are large and callers differ: consider a
+- No concise option where responses are large and callers differ: propose a
   `response_format` (concise vs. detailed) parameter.
 - Errors that return stack traces or codes instead of an actionable message.
 - A declared `outputSchema` that no longer matches what the handler returns.
 
 ## Classify
 
-Rate each tool, and each parameter, description, or response finding, by
-necessity:
+Rate each tool and each parameter by necessity:
 
 | Rating | Meaning | Action in the plan |
 | --- | --- | --- |
-| 상 | Core and irreplaceable | Keep; tighten description or response only |
+| 상 | Core and irreplaceable | Keep |
 | 중 | Needed, but overlapping or bloated | Merge, cut parameters, simplify |
 | 하 | Rarely used, or replaced by another tool | Remove |
 
+Do not rate description and response findings: a description or response is
+not removable, only improvable. They go in the plan's cleanup table, labeled
+by issue (verbose, indistinguishable, missing when-to-use, misleading,
+oversized, schema mismatch). Skip cleanup rows for a tool the necessity
+table proposes to remove.
+
 - Nothing in this area is `auto`. Every plan row is `ask`, including wording
   changes to descriptions, because they change agent behavior.
-- `report`: a change that needs a client migration outside this repository,
-  or a redesign of the server's tool model.
+- `report`: a change that needs known external clients to migrate, or a
+  redesign of the server's tool model. List it under Report-only, not in the
+  plan. A removal or rename with "unknown" clients stays an `ask` plan row
+  marked breaking.
 
 ## Plan
 
-This area's `ask` step presents one plan table instead of separate questions:
+This area's `ask` step presents the plan in two tables instead of separate
+questions. Necessity, for tools and parameters:
 
-| Item | Rating | Evidence | Action | Affected clients |
-| --- | --- | --- | --- | --- |
+| # | Item | Rating | Evidence | Action | Affected clients | Recommendation |
+| --- | --- | --- | --- | --- | --- | --- |
 
-- Item: the tool, or `tool.parameter`, `tool:description`, `tool:response`.
+Cleanup, for descriptions and responses:
+
+| # | Item | Issue | Current | Proposed | Recommendation |
+| --- | --- | --- | --- | --- | --- |
+
+- #: continues the run's question numbering, so the user can approve rows by
+  number.
+- Item: the tool or `tool.parameter` in the necessity table;
+  `tool:description` or `tool:response` in the cleanup table.
+- Current and Proposed: the exact description text, or the response shape
+  and size before and after.
 - Evidence: call counts, or reference `file:line`s, or "no usage data".
 - Affected clients: callers found in this repository plus known external
   consumers; "unknown" when the server is published.
-- Order rows by rating, 하 first, then by impact.
+- Order necessity rows by rating, 하 first, then by impact; order cleanup
+  rows by impact.
 - Recommend per row; the user approves rows, not the whole plan.
-- In audit mode, stop after the plan. In apply mode, apply only the approved
-  rows.
-- A 하 row with "no usage data" is never removed without explicit
-  confirmation of that row.
+- A 하 row with "no usage data" needs its own explicit confirmation by
+  number; a bulk approval such as "approve all 하" does not cover it.
 
 ## Guards
 
@@ -130,9 +154,9 @@ This area's `ask` step presents one plan table instead of separate questions:
 
 ## Verify
 
-- The server starts, and a live `tools/list` matches the approved plan:
-  names, schemas, descriptions, and annotations.
-- Existing tests pass, and each changed tool has a call that exercises it.
+- If the server can start without side effects, a live `tools/list` matches
+  the approved plan: names, schemas, descriptions, and annotations.
+- An existing test or a live call exercises each changed tool.
 - `rg -n '<old_name>'` for every removed or renamed tool returns no hits, or
   only intended ones, such as a changelog entry.
 - Responses still carry what each documented caller reads.

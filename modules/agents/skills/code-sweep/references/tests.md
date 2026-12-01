@@ -7,11 +7,10 @@ Guards, Verify.
 
 ## Find
 
-Compare against the baseline you were given. It holds only counts and wall
-time, so before batching the orchestrator runs the full suite at most twice
-more: once for the duration report (step 1) and, if step 5 applies, once in
-parallel. Batch finders get that
-output and rerun only their own suspected flaky tests.
+The baseline holds only counts and wall time, so before batching, the
+orchestrator runs the full suite at most twice more: once for the duration
+report (step 1) and, if step 5 applies, once in parallel. Batch finders get
+that output and rerun only their own suspected flaky tests.
 Examples use pytest and Jest; for any other runner, use its equivalent.
 
 1. **Where the time goes.** List the slowest tests and split setup, call and
@@ -81,7 +80,7 @@ Examples use pytest and Jest; for any other runner, use its equivalent.
 - **No assertion:** runs code for coverage without checking anything.
 - **Weak assertion:** proves existence, not behavior. Common in AI-written
   tests. Start from
-  `rg -n 'assert \w+ is not None$|assert \w+$|assert len\(.*\) > 0|toBeTruthy\(\)|toBeDefined\(\)|pytest\.raises\(Exception\)|toThrow\(\)$'`
+  `rg -n 'assert \w+ is not None$|assert \w+$|assert len\(.*\) > 0|toBeTruthy\(\)|toBeDefined\(\)|pytest\.raises\(Exception\)|toThrow\(\);?$'`
   and read each hit; some are fine as one check among stronger ones.
 - **Assertion that never runs:** async expectations without `await` or
   `return` (`.resolves`, `.then(`), or `try`/`except: pass` (or an empty
@@ -148,11 +147,10 @@ Examples use pytest and Jest; for any other runner, use its equivalent.
 
 ## Verify
 
-- Rerun the full suite. Wall time must stay within the baseline plus noise,
-  about 10% or a few seconds, whichever is larger. Time added by un-skipped
-  or un-focused tests is expected; report it separately. The pass/fail set
-  must match the baseline apart from fixed flakes and approved changes, such
-  as a strengthened assertion that now exposes a real bug.
+- In the baseline comparison, the pass/fail set may differ only by fixed
+  flakes and approved changes, such as a strengthened assertion that now
+  exposes a real bug. Report time added by un-skipped or un-focused tests
+  separately.
 - For each test you touched, rerun it alone, and in random order if an
   order-randomizing plugin is installed, so you know it does not depend on its
   neighbours.

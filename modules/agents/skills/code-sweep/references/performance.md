@@ -46,8 +46,9 @@ code.
 
 - Clients or compiled objects built per call: an HTTP client, DB engine or
   pool, or a regex compiled inside a function or loop. Starting points:
-  `rg -n 'requests\.(get|post)|httpx\.(get|post)|create_engine|new (Pool|PrismaClient)|axios\.create|re\.compile'`,
-  then read where each sits. Module-level or injected instances are fine.
+  `rg -n '^\s+.*(requests\.(get|post)|httpx\.(get|post)|create_engine|new (Pool|PrismaClient)|axios\.create|re\.compile)'`,
+  which skips unindented module-level lines; read where each hit sits.
+  Class-level or injected instances are fine.
 - Outbound calls without a timeout: `requests`/`httpx` calls with no
   `timeout=`, `fetch` with no abort signal, subprocesses with no timeout.
 - Retry loops with no backoff: `while`/`for` retries with a constant `sleep`
@@ -73,8 +74,8 @@ Startup is the hot path for CLIs, hooks, serverless handlers, and anything
 run per invocation.
 
 - Heavy imports or setup at module top level that only some commands need.
-- Measure with `python -X importtime -c 'import <module>'`, `time <cli>
-  --help`, or `node --cpu-prof`. Bundle size belongs in a stack file.
+- Measure with `python -X importtime -c 'import <module>'`,
+  `time <cli> --help`, or `node --cpu-prof`. Bundle size belongs in a stack file.
 
 ### HTTP conditional requests
 
@@ -117,7 +118,8 @@ conditional requests".
   - Every HTTP conditional-request change. It alters HTTP behavior for
     clients and proxies, so it is never `auto`.
 - `report`:
-  - Any speedup claim without a measurement.
+  - Any timing or speedup claim without a measurement, even when the pattern
+    looks obvious.
   - Schema or index changes, including missing indexes.
   - Startup cost that was not measured.
   - Architecture-level fixes, such as a cache layer or a queue.
@@ -125,11 +127,11 @@ conditional requests".
 
 ## Guards
 
-- A claimed speedup needs measurement: query counts, timings, or profiler
-  output before and after. A timing or speedup claim without a measurement is
-  `report`, even when the pattern looks obvious. A structural N+1 or batching
-  finding is `ask` with the loop and call site as evidence. Before applying
-  it, record the query count for a chosen input with more than one item.
+- Measurement means query counts, timings, or profiler output before and
+  after. A structural N+1 or batching finding needs no timing to be `ask`;
+  the loop and call site are its evidence. If the repository can count
+  queries, record the count for an input with more than one item before
+  applying it.
 - Count queries with whatever the repository already has: ORM query logging,
   a test-time query counter, `EXPLAIN`, or the APM.
 - Don't add caches to hide N+1. Fix the access pattern first.

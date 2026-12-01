@@ -1,6 +1,7 @@
 # Docs Split
 
-Split documents that mix domains; keep cohesive documents whole however long they are.
+Split documents that mix domains; keep cohesive documents whole however
+long they are.
 
 ## Find
 
