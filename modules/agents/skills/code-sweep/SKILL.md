@@ -44,9 +44,8 @@ time, and any failing test IDs, or "no tests") are recorded.
 
 - Delegate finding, verifying, and applying to subagents. Keep the plan, the
   classification, and the user's decisions yourself.
-- Take conclusions from subagents, not file dumps. Give each one its scope,
-  the absolute path of the area's reference, the finding format from step 1
-  below, the Rules section, and the baseline with its test command.
+- Take conclusions from subagents, not file dumps. Give each one the brief
+  for its role from Subagent briefs below.
 - Within an area, split the scope into path batches and run them in parallel.
   Never give two concurrent subagents overlapping files to modify.
 - Run areas sequentially, in this order: MCP surface, code cleanup,
@@ -77,38 +76,27 @@ items where they conflict.
 
 ## Per-area flow
 
-1. **Find.** Finder subagents only report; they edit nothing. Each finding
-   carries `file:line`, evidence, the proposed change, and a proposed class.
-   Leave out issues the repository's configured formatter or linter already
-   enforces, and nitpicks (see Rules). When the area ran in more than one batch, give
-   one subagent all batches' findings plus read access to the scope to find
-   what no single batch could see: duplicated functionality, shared-code
-   candidates, and overlaps across batches. Done when every batch, and that
-   cross-batch pass, has returned.
-2. **Verify.** One fresh verifier subagent per area re-checks every deletion
-   of code, tests, files, dependencies, or a whole doc section, every `ask`
-   candidate, and every doc-drift verdict against the code. It
-   starts from "refuted" and passes a finding only when the evidence holds. It
-   does not run the reference's Verify section; that runs in step 6. Drop
-   refuted findings without debate. Findings proposed as `auto` that delete
-   nothing skip this step; the test rerun covers them. Done when every
-   finding that needs it is passed or dropped.
-3. **Classify** each surviving finding by the reference's criteria:
-   - `auto`: evident, low risk, behavior preserved.
-   - `ask`: a judgment call, a behavior or public-interface change, or
-     unclear intent.
-   - `report`: too large, out of scope, or needs measurement first.
+1. **Find.** Run finder subagents over the path batches. When the area ran
+   in more than one batch, run one cross-batch finder. Done when every batch,
+   and the cross-batch pass, has returned.
+2. **Verify.** Run one fresh verifier subagent per area on every finding that
+   deletes code, tests, files, dependencies, or a whole doc section, every
+   `ask` candidate, and every doc-drift verdict. Findings proposed as `auto`
+   that delete nothing skip this step; the test rerun covers them. Drop
+   refuted findings without debate. Done when every finding that needs it is
+   passed or dropped.
+3. **Classify** each surviving finding by the reference's criteria and the
+   class definitions in the finder brief.
 4. **Ask** (apply mode). Before applying anything in the area, present its
    `ask` findings in one message, in the format below, and wait. A reference
    that defines its own plan format, such as MCP surface, uses that instead.
    Done when every question has an answer.
-5. **Apply** `auto` and approved `ask` findings through subagents with
-   disjoint write scopes. Done when each applied finding appears in
+5. **Apply** `auto` and approved `ask` findings through applier subagents
+   with disjoint write scopes. Done when each applied finding appears in
    `git diff`.
 6. **Verify the area.** Rerun the tests and compare with the baseline, and run
    the reference's Verify section. If anything regressed, fix it or revert
-   that change by reversing the specific edit; never `git checkout` or
-   `git restore` a file in the pre-existing dirty set. Pass/fail must match,
+   that change (see Rules). Pass/fail must match,
    apart from differences the reference's Verify section allows;
    wall time may exceed the baseline by noise (about 10% or a few seconds,
    whichever is larger) or by time the area explains, such as un-skipped
@@ -121,6 +109,57 @@ presents its plan, then stops.
 An area with no findings left after step 2 skips the remaining steps and
 moves on; its report says so in one line. Skip step 4 when an area has no
 `ask` findings.
+
+## Subagent briefs
+
+Every brief carries:
+
+- The scope, the absolute paths of the area's reference and any stack file,
+  and the Rules section.
+- In the tests area, the duration report and parallel-run output that
+  tests.md has the orchestrator produce.
+- This line verbatim: "Ask the user nothing; return open questions in your
+  report. Do not run the full test suite or the reference's Verify section,
+  and do not present plans; the orchestrator does."
+
+**Finder** (each path batch):
+
+- Report only; edit nothing, even where the reference describes the fix.
+- Leave out issues the repository's configured formatter or linter already
+  enforces.
+- Return one entry per finding: `file:line`, evidence, proposed change,
+  proposed class, and any fields the reference's Classify or Plan section
+  requires. Return "none" when nothing qualifies.
+- Classes, where the reference does not decide:
+  - `auto`: evident, low risk, behavior preserved.
+  - `ask`: a judgment call, a behavior or public-interface change, or
+    unclear intent.
+  - `report`: too large, out of scope, or needs measurement first.
+- Done when the whole scope has been read.
+
+**Cross-batch finder**: the finder brief, plus every batch's findings and
+read access to the whole scope. Look only for what no single batch could
+see: duplicated functionality, shared-code candidates, and overlaps across
+batches.
+
+**Verifier**:
+
+- The findings to check, numbered, with their evidence.
+- Start from "refuted"; pass a finding only when the code confirms its
+  evidence. Edit nothing, and do not run the reference's Verify section.
+- Return one line per finding: `<n>: passed | refuted, <reason>`. Done when
+  every finding has a verdict.
+
+**Applier**:
+
+- The findings to apply, numbered, each with the user's decision verbatim:
+  the chosen option and any change attached to the approval.
+- Its write scope, disjoint from concurrent appliers, and the pre-existing
+  dirty set. Change only files in the write scope.
+- The test command. Run only the tests covering files in the write scope;
+  the orchestrator runs the full comparison in step 6.
+- Return one line per finding: `<n>: applied | skipped, <files or reason>`,
+  then the test result. Done when every finding is applied or skipped.
 
 ## Ask format
 
@@ -152,7 +191,9 @@ Recommendation: <option>. <what would flip it.>
 - Never commit. Leave changes in the working tree.
 - Never resolve a finding by adding ignore rules, suppressions, or skips.
 - Never weaken an assertion or delete a test to make a check pass.
-- Preserve unrelated working-tree changes.
+- Preserve unrelated working-tree changes. To undo an edit, reverse that
+  edit; never `git checkout` or `git restore` a file in the pre-existing dirty
+  set.
 
 ## Report
 

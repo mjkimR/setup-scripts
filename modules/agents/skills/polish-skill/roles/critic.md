@@ -9,6 +9,8 @@ Review one drafted agent skill and return findings. Do not edit any file.
 
 Read every file in the target skill and the whole checklist. Judge the skill as
 the agent that will run it, knowing only its description and files.
+If it spawns subagents, also judge each handoff as the subagent receiving it,
+knowing only what the handoff passes.
 
 ## Findings
 

@@ -87,3 +87,23 @@ Match each instruction's form to the failure it prevents.
   them.
 - A reference over 100 lines starts with a table of contents; a very large one
   also gives search patterns for its sections.
+
+## Delegation
+
+Apply this section only when the skill spawns subagents. Read each handoff as
+the subagent that receives it: it sees only what the handoff passes, never the
+conversation or the rest of `SKILL.md`.
+
+- Every rule or principle a subagent must follow reaches it through the
+  handoff. Rules stated only in an intro or an orchestrator-only section are
+  the usual gap; move them into a passed section or name them in the handoff.
+- State decided during the run (user decisions, baseline, scope, dirty files)
+  is passed explicitly when the subagent needs it.
+- The handoff names absolute input paths, scope, a return format the parent
+  can merge (conclusions, not file dumps), a completion criterion, and, for
+  subagents that write, a write scope disjoint from concurrent ones.
+- Cut what the subagent does not use: references for other tasks, and
+  orchestrator-only directives such as asking the user, which a subagent may
+  try to carry out.
+- Do not pass the parent's conclusions or hypotheses to a verifier or critic;
+  it anchors on them. Pass the material to judge.
