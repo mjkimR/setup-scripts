@@ -80,7 +80,7 @@ items where they conflict.
 1. **Find.** Finder subagents only report; they edit nothing. Each finding
    carries `file:line`, evidence, the proposed change, and a proposed class.
    Leave out issues the repository's configured formatter or linter already
-   enforces, and nitpicks. When the area ran in more than one batch, give
+   enforces, and nitpicks (see Rules). When the area ran in more than one batch, give
    one subagent all batches' findings plus read access to the scope to find
    what no single batch could see: duplicated functionality, shared-code
    candidates, and overlaps across batches. Done when every batch, and that
@@ -118,6 +118,10 @@ items where they conflict.
 In audit mode, stop each area after step 3; an area with a plan format
 presents its plan, then stops.
 
+An area with no findings left after step 2 skips the remaining steps and
+moves on; its report says so in one line. Skip step 4 when an area has no
+`ask` findings.
+
 ## Ask format
 
 Number the questions across the run. For each, give the finding with
@@ -140,6 +144,11 @@ Recommendation: <option>. <what would flip it.>
 
 ## Rules
 
+- Zero findings is a valid result. Reference checklists are places to look,
+  not quotas; do not pad a report to show effort.
+- Report a finding only when fixing it improves correctness, performance,
+  maintainability, or what a reader relies on. Renames for taste, rewording,
+  reordering, and style preferences are nitpicks; leave them out.
 - Never commit. Leave changes in the working tree.
 - Never resolve a finding by adding ignore rules, suppressions, or skips.
 - Never weaken an assertion or delete a test to make a check pass.

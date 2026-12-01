@@ -131,6 +131,9 @@ Cleanup, for descriptions and responses:
 - Evidence: call counts, or reference `file:line`s, or "no usage data".
 - Affected clients: callers found in this repository plus known external
   consumers; "unknown" when the server is published.
+- List only items that need a change: leave High/Keep items out of the
+  necessity table and state their count in one line below it. Leave out
+  cleanup rows that would only reword without fixing an issue.
 - Order necessity rows by rating, Low first, then by impact; order cleanup
   rows by impact.
 - Recommend per row; the user approves rows, not the whole plan.
