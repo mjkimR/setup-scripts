@@ -65,9 +65,10 @@ modules/agents/skills/install.sh code-sweep # one skill
 so Codex can load `$orchestrate` when acting as execution lead). It uses the
 existing Codex login via `agentkit codex` (stateless streaming over
 `codex exec`, leaving zero scratch files on disk by default, with model/effort
-validation, transient live-writer locking, and workspace fingerprinting) and
-defaults lead runs to `gpt-6.2-astra` (`high`) and read-only acceptance probes
-to `gpt-6-luna` (`medium`). This installer's Antigravity target is
+validation, transient live-writer locking, and workspace fingerprinting).
+Lead and moonshot runs default to `astra` (`high`). Read-only acceptance
+probes and scout hints default to `luna` (`medium`). This installer's
+Antigravity target is
 `~/.gemini/config/skills`; it does not install skills for the standalone
 Gemini CLI.
 
@@ -77,17 +78,19 @@ call. Lead Astra runs in `$orchestrate` mode by default—handling exploration,
 subdelegation, tests, and internal technical review loops—while Neon owns
 direction, task-type verification gates, and final responses. For
 implementations and formal persisted docs, a fresh native Neon acceptance
-subagent checks the workspace fingerprint, dispatches read-only `gpt-6-luna`
+subagent checks the workspace fingerprint, dispatches read-only Codex
 probes against neutral criteria, and returns a compact verdict (bounded at 2
 fix-recheck rounds); localized low-risk edits, research, and design reviews
 verify directly.
 
 Users can override model and effort independently. General overrides apply to
-lead execution and optional moonshot runs; the evidence collector keeps
-`gpt-6-luna`/`medium` unless overridden for that role (for example,
-`gpt-6.1-terra`) or explicitly across all Codex roles. Role-specific choices
-take precedence, each session retains its resolved options on resume, and
-native Neon review and global Codex settings are unaffected.
+lead execution and optional moonshot runs. To change the evidence collector,
+set a probe override (for example, `terra`) or an explicit override across all
+Codex roles. Role-specific choices take precedence. These overrides are local
+to the skill's Codex calls. `agentkit codex` resolves each family alias to its
+latest listed slug in `~/.codex/models_cache.json`. The skill records that
+concrete slug from `model:` and passes it back on `resume`, so each session
+keeps its model across cache updates.
 
 The research skills are opt-in at installation:
 

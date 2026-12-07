@@ -17,7 +17,8 @@ A staging-independent digest with its reproducible read-only command also
 suffices. Withhold the lead's pass/fail claims and technical-review narrative.
 
 Pass the exact reviewer rules in section 2. Use the actual workspace in both
-commands and substitute the probe's resolved model and effort in its command.
+commands. The probe defaults to `luna` at `medium` effort. Apply any
+probe-specific override (e.g., `--model terra`) or explicit all-role override.
 Fill in the neutral case details inside the probe heredoc. Before handing it
 to the reviewer, choose a single-quoted delimiter that does not appear on a
 line by itself in the filled prompt.
@@ -38,7 +39,7 @@ line by itself in the filled prompt.
 agentkit codex run \
   --cd "/absolute/workspace" \
   --sandbox read-only \
-  --model gpt-6-luna \
+  --model luna \
   --effort medium <<'CODEX_PROMPT'
 Act as a read-only fact-finder. Leave the acceptance verdict to the reviewer.
 User intent and decisions: <neutral summary of the user's intent and agreed decisions>
@@ -80,7 +81,8 @@ CODEX_PROMPT
 ## 3. Main Neon routes acceptance gaps
 
 Send confirmed gaps and actionable missing evidence to the recorded lead
-`session_id` using `--sandbox workspace-write`. Require workspace checks that
+`session_id` using the lead's recorded concrete model slug and
+`--sandbox workspace-write`. Require workspace checks that
 cover regressions on previously satisfied criteria. For implementation,
 require internal technical rechecks too.
 

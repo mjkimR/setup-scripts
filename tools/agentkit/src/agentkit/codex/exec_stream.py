@@ -12,6 +12,7 @@ import contextlib
 import fcntl
 import hashlib
 import json
+import math
 import os
 import re
 import shutil
@@ -41,6 +42,7 @@ from .client import duration_seconds
 
 ALLOWED_SANDBOXES = ("workspace-write", "read-only")
 DEFAULT_MODELS_CACHE = Path.home() / ".codex" / "models_cache.json"
+_MODEL_FAMILIES = {"astra", "luna", "terra", "sol"}
 
 _QUOTA_PATTERN = re.compile(r"quota|rate.?limit|usage.?limit|429|too many requests", re.IGNORECASE)
 _AUTH_PATTERN = re.compile(r"unauthenticated|unauthorized|not logged in|login required|401|auth.*fail", re.IGNORECASE)
@@ -116,20 +118,50 @@ def _extract_supported_efforts(model_entry: dict[str, Any]) -> list[str]:
     return result
 
 
-def validate_model_and_effort(
+def _latest_family_entry(entries: list[dict[str, Any]], family: str, alias: str) -> dict[str, Any]:
+    listed = [entry for entry in entries if entry.get("visibility") == "list"]
+    slug_pattern = re.compile(rf"gpt-(\d+(?:\.\d+)*)-{family}")
+    candidates: list[tuple[tuple[int, ...], float, dict[str, Any]]] = []
+    for entry in listed:
+        match = slug_pattern.fullmatch(entry["slug"])
+        if match:
+            version = tuple(int(part) for part in match[1].split("."))
+            priority = entry.get("priority")
+            if type(priority) not in (int, float) or (isinstance(priority, float) and math.isnan(priority)):
+                priority = math.inf
+            candidates.append((version, priority, entry))
+
+    if not candidates:
+        available = ", ".join(sorted({entry["slug"] for entry in listed})) or "(none)"
+        raise ConfigError(
+            f"no listed Codex model matches family alias {alias!r}.",
+            what_to_report=f"The Codex model cache has no listed version of {family!r}.",
+            details=[f"Available listed models: {available}"],
+        )
+
+    latest = max(version for version, _, _ in candidates)
+    newest_entries = (candidate for candidate in candidates if candidate[0] == latest)
+    return min(newest_entries, key=lambda candidate: (candidate[1], candidate[2]["slug"]))[2]
+
+
+def _validated_model_slug(
     model: str,
     effort: str,
     *,
     models_cache: Path | None = None,
-) -> bool:
-    """Validate model slug and reasoning effort against Codex's non-secret model cache.
-
-    Returns True if validated against an existing cache file, False if the cache
-    file was absent (letting `codex exec` perform runtime validation).
-    """
+) -> str | None:
+    """Return the resolved slug, or None if Codex must validate a concrete model at runtime."""
+    family = model.lower().removesuffix("-latest")
+    is_alias = family in _MODEL_FAMILIES
     cache_path = models_cache if models_cache is not None else DEFAULT_MODELS_CACHE
     if not cache_path.is_file():
-        return False
+        if is_alias:
+            raise ConfigError(
+                f"Codex model alias {model!r} requires ~/.codex/models_cache.json.",
+                what_to_report="Pass an explicit concrete model slug with --model.",
+                details=[f"Model cache missing at {cache_path}"],
+            )
+        return None
 
     try:
         payload = json.loads(cache_path.read_text(encoding="utf-8"))
@@ -140,19 +172,20 @@ def validate_model_and_effort(
             details=[str(error)],
         ) from error
 
-    models = payload.get("models")
-    if not isinstance(models, list):
-        return False
-
-    by_slug: dict[str, dict[str, Any]] = {}
-    for entry in models:
-        if isinstance(entry, dict) and isinstance(entry.get("slug"), str):
-            by_slug[entry["slug"]] = entry
-
-    if not by_slug:
-        return False
-
-    if model not in by_slug:
+    models = payload.get("models") if isinstance(payload, dict) else None
+    entries = (
+        [entry for entry in models if isinstance(entry, dict) and isinstance(entry.get("slug"), str)]
+        if isinstance(models, list)
+        else []
+    )
+    by_slug = {entry["slug"]: entry for entry in entries}
+    if is_alias:
+        selected = _latest_family_entry(entries, family, model)
+    elif model in by_slug:
+        selected = by_slug[model]
+    elif not by_slug:
+        return None
+    else:
         available = ", ".join(sorted(by_slug))
         raise ConfigError(
             f"unsupported Codex model {model!r}.",
@@ -160,7 +193,8 @@ def validate_model_and_effort(
             details=[f"Available models: {available}"],
         )
 
-    supported_efforts = _extract_supported_efforts(by_slug[model])
+    model = selected["slug"]
+    supported_efforts = _extract_supported_efforts(selected)
     if supported_efforts and effort not in supported_efforts:
         raise ConfigError(
             f"unsupported reasoning effort {effort!r} for model {model!r}.",
@@ -168,7 +202,17 @@ def validate_model_and_effort(
             details=[f"Supported efforts for {model}: {', '.join(supported_efforts)}"],
         )
 
-    return True
+    return model
+
+
+def validate_model_and_effort(
+    model: str,
+    effort: str,
+    *,
+    models_cache: Path | None = None,
+) -> bool:
+    """Return whether the model and effort could be validated against the Codex cache."""
+    return _validated_model_slug(model, effort, models_cache=models_cache) is not None
 
 
 def is_git_worktree(workdir: Path) -> bool:
@@ -708,8 +752,8 @@ def run_codex_stream(
                 what_to_report="Omit --worktree for read-only runs.",
             )
 
+    model = _validated_model_slug(model, effort, models_cache=models_cache) or model
     codex_bin = _resolve_codex_bin(executable)
-    validate_model_and_effort(model, effort, models_cache=models_cache)
     timeout_seconds = duration_seconds(timeout) if timeout else None
 
     cmd = [

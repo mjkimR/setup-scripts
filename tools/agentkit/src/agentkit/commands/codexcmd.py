@@ -53,7 +53,9 @@ def codex_group() -> None:
     type=click.Choice(ALLOWED_SANDBOXES),
     help="Sandbox policy (bypass flags are intentionally disallowed).",
 )
-@click.option("--model", required=True, help="Explicit Codex model slug (validated against models_cache.json).")
+@click.option(
+    "--model", required=True, help="Codex model slug or family alias (astra, luna, terra, sol, or FAMILY-latest)."
+)
 @click.option("--effort", required=True, help="Explicit Codex reasoning effort.")
 @click.option("--worktree", is_flag=True, help="Run editing experiment in a managed Git worktree.")
 @click.option("--timeout", default=None, help="Optional timeout duration (e.g. 600s, 30m).")
@@ -102,7 +104,11 @@ def run_cmd(
     type=click.Choice(ALLOWED_SANDBOXES),
     help="Sandbox policy (pass workspace-write to promote an approved read-only plan).",
 )
-@click.option("--model", required=True, help="Explicit Codex model slug (validated against models_cache.json).")
+@click.option(
+    "--model",
+    required=True,
+    help="Codex model slug or family alias. Reuse the recorded model slug to stay on the same version.",
+)
 @click.option("--effort", required=True, help="Explicit Codex reasoning effort.")
 @click.option("--timeout", default=None, help="Optional timeout duration (e.g. 600s, 30m).")
 @click.option(

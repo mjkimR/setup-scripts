@@ -30,13 +30,26 @@ agentkit devkit prompt commit|review          generate commit message or code re
 devkit copy-diff|prompt                       standalone CLI alias (installed alongside agentkit)
 ```
 
-## Codex run status
+## Codex models and run status
+
+`agentkit codex run` and `resume` accept a concrete slug or a case-insensitive
+family alias (`astra`, `luna`, `terra`, or `sol`, optionally suffixed with
+`-latest`). An alias selects the highest numeric version listed for that
+family in `~/.codex/models_cache.json`. Ties go to the lowest numeric priority,
+then the lexicographically first slug. Agentkit validates `--effort` against
+the selected model. If the cache is missing, supply an explicit concrete slug.
+
+The `orchestrate-codex` skill defaults to `astra` with `high` effort for lead
+and moonshot runs and `luna` with `medium` effort for read-only acceptance
+probes and scout hints. Record the concrete `model:` from the run output with
+its `session_id:` and `effort:`. Pass that slug to `resume --model` to keep the
+session on the same model when the cache changes.
 
 Run `agentkit codex status` in another terminal to check active `run` and
 `resume` processes. Use `agentkit codex status --cd PATH` to filter by
 workspace. Each entry shows the agentkit runner's PID, elapsed time, session
-ID when known, model, effort, sandbox, workspace, turn and item counts, and
-the most recent tracked milestone with its age. An empty result prints
+ID when known, concrete model slug, effort, sandbox, workspace, turn and item
+counts, and the most recent tracked milestone with its age. An empty result prints
 `No active Codex runs.`
 
 Status reads local snapshots without calling Codex or consuming tokens.
@@ -53,7 +66,7 @@ intermediate state) must not invent their own locations. The contract is one
 command:
 
 ```bash
-agentkit scratch path <skill-name>   # prints an absolute directory, created
+agentkit scratch path research   # creates the directory and prints its absolute path
 ```
 
 First use in a repository adopts `.agents/tmp/` and registers it in

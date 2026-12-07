@@ -33,20 +33,21 @@ Put the following in the moonshot prompt.
   can locate. When reporting a path for a `--worktree` run, give the actual
   assigned worktree path.
 
-Substitute the selected flags and resolved moonshot model and effort in this
-example for an editing run in a shared Git checkout. Send the prompt through
-the heredoc without scratch files.
+This editing run in a shared Git checkout uses the moonshot default, `astra`
+at `high` effort. Substitute the selected flags and any model or effort
+override. Send the prompt through the heredoc without scratch files.
 
 ```bash
 agentkit codex run \
   --cd "/absolute/workspace" \
   --sandbox workspace-write \
   --worktree \
-  --model gpt-6.2-astra \
+  --model astra \
   --effort high <<'CODEX_PROMPT'
 ...
 CODEX_PROMPT
 ```
 
-Send useful findings through the responsible lead's `session_id` for
-validation and integration.
+Record the sibling's `session_id` and concrete `model:` slug together for
+any moonshot resume. Send useful findings through the responsible lead's
+`session_id` for validation and integration.

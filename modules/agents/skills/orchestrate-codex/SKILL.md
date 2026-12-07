@@ -29,15 +29,15 @@ fingerprint, errors, and final message, and creates no scratch files.
 Reuse the existing Codex login without modifying user configuration. If
 `agentkit` or `codex` is missing or unauthenticated, report the error and stop.
 
-Resolve model and effort independently for each Codex role. Pass both flags
-explicitly on every run or resume. The wrapper validates them against
-`~/.codex/models_cache.json` when present and rejects unsupported values
-without substitution.
+Choose a model and effort for each Codex role and pass both flags explicitly.
+`agentkit codex` resolves `astra`, `luna`, `terra`, `sol`, or `<family>-latest`
+to the latest listed concrete slug in `~/.codex/models_cache.json` and checks
+the effort against that model. Without a cache, supply an explicit concrete slug.
 
 | Codex role | Default model | Default effort | User overrides |
 | --- | --- | --- | --- |
-| Lead or moonshot | `gpt-6.2-astra` | `high` | General or task/role-specific |
-| Read-only acceptance probe | `gpt-6-luna` | `medium` | Probe-specific (e.g., `gpt-6.1-terra`) or explicitly for all roles |
+| Lead or moonshot | `astra` | `high` | General or task/role-specific |
+| Read-only acceptance probe | `luna` | `medium` | Probe-specific (e.g., `terra`) or explicitly for all roles |
 
 Apply task- or role-specific overrides over general overrides. Native Neon
 subagents inherit main Neon's model. Codex overrides apply only to Codex.
@@ -69,7 +69,9 @@ lead can work from the brief alone.
 - Direct the lead to delegate independent exploration, implementation,
   testing, and review when separation adds value, with disjoint write scopes.
   Have it execute directly when subdelegation adds no value.
-- For Codex subagents doing simple read-only scouting or file lookups, prefer a lightweight model and lower effort (e.g., `gpt-6-luna` / `medium`) when supported. Use the lead model for deep analysis, planning, implementation, and technical code review.
+- For simple read-only scouting or file lookups, prefer the `luna` family at
+  `medium` effort when supported by the Codex subagent tool. Use the lead
+  model for deep analysis, planning, implementation, and technical code review.
 - For implementation, require checks in the real workspace and an independent
   read-only technical reviewer separate from the implementer. Have the reviewer
   inspect the actual diff for defects, regressions, and missing checks. Require
@@ -82,7 +84,7 @@ lead can work from the brief alone.
   changes at verification, including deletions and untracked files. A reproducible
   digest can supply this evidence.
 
-Proceed when the task type, sandbox, brief, acceptance criteria, and resolved
+Proceed when the task type, sandbox, brief, acceptance criteria, and selected
 model and effort are explicit.
 
 ## 2. Launch and track
@@ -93,7 +95,7 @@ there is no first commit). Keep it for acceptance across subsequent resumes.
 
 Send each Codex prompt in a single-quoted heredoc. Choose a delimiter that
 never appears on a line by itself in the assembled prompt. Substitute the
-workspace, sandbox, and resolved settings in this implementation example.
+workspace, sandbox, and selected settings in this implementation example.
 The wrapper adds `--skip-git-repo-check` automatically outside Git. Use
 `--save-log <path>` only when raw JSONL debugging is explicitly needed.
 
@@ -101,7 +103,7 @@ The wrapper adds `--skip-git-repo-check` automatically outside Git. Use
 agentkit codex run \
   --cd "/absolute/workspace" \
   --sandbox workspace-write \
-  --model gpt-6.2-astra \
+  --model astra \
   --effort high <<'CODEX_PROMPT'
 $orchestrate
 ...
@@ -112,10 +114,12 @@ Run the command in the foreground of an async `run_command` call with short
 `WaitMsBeforeAsync` and `NotificationTimeoutSeconds` set. Do not background it with shell `&`.
 Wait for the completion notification without polling or duplicating lead work.
 
-Record the task type from the brief and the workspace, sandbox, model, and
-effort from the launch arguments. Record `session_id` and
-`workspace_fingerprint` from the output. If the verified checkout differs
-from `--cd`, run `agentkit codex fingerprint` on that checkout for acceptance.
+Record the task type from the brief and the workspace from `--cd`. From
+the wrapper output, record `session_id`, `workspace_fingerprint`, `sandbox`,
+`effort`, and the concrete slug reported in `model:`. Pass that slug on
+`resume` to keep the session on the same model across cache updates.
+If the verified checkout differs from `--cd`, run `agentkit codex fingerprint`
+on that checkout for acceptance.
 On exit, inspect `exit_code`, `errors`, and `final_message`. A zero exit or
 nonempty message alone cannot establish completion while errors or verification gaps remain.
 

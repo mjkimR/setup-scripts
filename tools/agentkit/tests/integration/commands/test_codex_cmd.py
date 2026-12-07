@@ -58,13 +58,14 @@ def _make_stub(tmp_path: Path) -> tuple[Path, Path, Path]:
     stub.chmod(stub.stat().st_mode | stat.S_IEXEC)
 
     calls = tmp_path / "calls.jsonl"
-    cache = tmp_path / "models_cache.json"
+    cache = tmp_path / ".codex" / "models_cache.json"
+    cache.parent.mkdir()
     cache.write_text(
         json.dumps(
             {
                 "models": [
-                    {"slug": "gpt-6.2-astra", "supported_reasoning_levels": [{"effort": "high"}]},
-                    {"slug": "gpt-6-luna", "supported_reasoning_levels": [{"effort": "medium"}]},
+                    {"slug": "gpt-6.2-astra", "visibility": "list", "supported_reasoning_levels": [{"effort": "high"}]},
+                    {"slug": "gpt-6-luna", "visibility": "list", "supported_reasoning_levels": [{"effort": "medium"}]},
                 ]
             }
         ),
@@ -105,7 +106,7 @@ def test_codex_run_and_resume_zero_files(tmp_path: Path, monkeypatch: pytest.Mon
             "--sandbox",
             "workspace-write",
             "--model",
-            "gpt-6.2-astra",
+            "astra",
             "--effort",
             "high",
         ],
@@ -113,6 +114,9 @@ def test_codex_run_and_resume_zero_files(tmp_path: Path, monkeypatch: pytest.Mon
     )
     assert res.exit_code == 0, res.output
     assert "session_id: thr-abc-123" in res.output
+    model_line = next(line for line in res.output.splitlines() if line.startswith("model: "))
+    recorded_model = model_line.removeprefix("model: ")
+    assert recorded_model == "gpt-6.2-astra"
     assert "workspace_fingerprint: sha256:" in res.output
     assert "Verified result." in res.output
     assert "NOISE_" not in res.output
@@ -120,7 +124,12 @@ def test_codex_run_and_resume_zero_files(tmp_path: Path, monkeypatch: pytest.Mon
     assert not (repo / ".agents").exists()
     assert list(lock_dir.glob("*.lock")) == []
 
-    # Resume with the recorded session ID.
+    # A refreshed catalog can introduce a newer model between turns.
+    catalog = json.loads(cache.read_text(encoding="utf-8"))
+    catalog["models"].append(
+        {"slug": "gpt-7-astra", "visibility": "list", "supported_reasoning_levels": [{"effort": "high"}]}
+    )
+    cache.write_text(json.dumps(catalog), encoding="utf-8")
     res2 = runner.invoke(
         cli,
         [
@@ -132,19 +141,46 @@ def test_codex_run_and_resume_zero_files(tmp_path: Path, monkeypatch: pytest.Mon
             "--sandbox",
             "workspace-write",
             "--model",
-            "gpt-6.2-astra",
+            recorded_model,
             "--effort",
             "high",
         ],
         input="Follow-up fix\n",
     )
     assert res2.exit_code == 0, res2.output
+    assert f"model: {recorded_model}" in res2.output.splitlines()
     recorded = [json.loads(line) for line in calls.read_text(encoding="utf-8").splitlines()]
     assert len(recorded) == 2
+    for call in recorded:
+        assert call["argv"][call["argv"].index("--model") + 1] == recorded_model
     assert recorded[0]["argv"][-2:] == ["--json", "-"]
     assert "resume" in recorded[1]["argv"]
     assert recorded[1]["argv"][-3:] == ["--json", "thr-abc-123", "-"]
     assert recorded[1]["prompt"].strip() == "Follow-up fix"
+
+
+def test_codex_run_without_cache_requires_concrete_model(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    stub, calls, cache = _make_stub(tmp_path)
+    cache.unlink()
+    monkeypatch.setenv("AGENTKIT_CODEX_BIN", str(stub))
+    monkeypatch.setenv("AGENTKIT_CODEX_MODELS_CACHE", str(cache))
+    monkeypatch.setenv("AGENTKIT_CODEX_LOCK_DIR", str(tmp_path / "locks"))
+    monkeypatch.setenv("STUB_CALLS", str(calls))
+
+    runner = CliRunner()
+    command = ["codex", "run", "--cd", str(tmp_path), "--sandbox", "read-only", "--effort", "medium", "--model"]
+    bad = runner.invoke(cli, [*command, "luna-latest"], input="Inspect files\n")
+    assert bad.exit_code == 2, bad.output
+    assert "CONFIG_INVALID" in bad.output
+    assert "models_cache.json" in bad.output
+    assert "concrete model slug" in bad.output
+    assert not calls.exists()
+
+    good = runner.invoke(cli, [*command, "gpt-6-luna"], input="Inspect files\n")
+    assert good.exit_code == 0, good.output
+    assert "model: gpt-6-luna" in good.output.splitlines()
+    argv = json.loads(calls.read_text(encoding="utf-8"))["argv"]
+    assert argv[argv.index("--model") + 1] == "gpt-6-luna"
 
 
 def test_codex_run_adds_skip_git_repo_check_outside_git(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -267,22 +303,29 @@ def test_codex_fingerprint_command(tmp_path: Path) -> None:
 
 
 @pytest.mark.parametrize(
-    ("action", "sandbox", "model", "effort"),
+    ("action", "sandbox", "alias", "model", "effort"),
     [
-        (["run"], "read-only", "gpt-6-luna", "medium"),
-        (["resume", "thr-abc-123"], "workspace-write", "gpt-6.2-astra", "high"),
+        (["run"], "read-only", "luna-latest", "gpt-6-luna", "medium"),
+        (["resume", "thr-abc-123"], "workspace-write", "ASTRA-LATEST", "gpt-6.2-astra", "high"),
     ],
 )
 def test_codex_status_during_execution(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, action: list[str], sandbox: str, model: str, effort: str
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    action: list[str],
+    sandbox: str,
+    alias: str,
+    model: str,
+    effort: str,
 ) -> None:
-    stub, calls, cache = _make_stub(tmp_path)
+    stub, calls, _ = _make_stub(tmp_path)
     workspace = tmp_path / "workspace"
     workspace.mkdir()
     lock_dir = tmp_path / "locks"
     release = tmp_path / "release"
     monkeypatch.setenv("AGENTKIT_CODEX_BIN", str(stub))
-    monkeypatch.setenv("AGENTKIT_CODEX_MODELS_CACHE", str(cache))
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.delenv("AGENTKIT_CODEX_MODELS_CACHE", raising=False)
     monkeypatch.setenv("AGENTKIT_CODEX_LOCK_DIR", str(lock_dir))
     monkeypatch.setenv("STUB_CALLS", str(calls))
     monkeypatch.setenv("STUB_MODE", "hold")
@@ -306,7 +349,7 @@ def test_codex_status_during_execution(
         "--sandbox",
         sandbox,
         "--model",
-        model,
+        alias,
         "--effort",
         effort,
         "--prompt",
@@ -339,6 +382,7 @@ def test_codex_status_during_execution(
             # Keep a real record to simulate a stale file once this runner's PID is dead.
             (record,) = lock_dir.glob("*.json")
             snapshot = record.read_bytes()
+            assert json.loads(snapshot)["model"] == model
         finally:
             release.touch()
             stdout, stderr = proc.communicate(timeout=10)
@@ -363,4 +407,6 @@ def test_codex_status_during_execution(
     record.chmod(0o600)
     assert status() == "No active Codex runs.\n"
     assert not any(lock_dir.glob("*"))
-    assert len(calls.read_text(encoding="utf-8").splitlines()) == 1
+    (call,) = calls.read_text(encoding="utf-8").splitlines()
+    argv = json.loads(call)["argv"]
+    assert argv[argv.index("--model") + 1] == model

@@ -13,6 +13,7 @@ from agentkit.codex.exec_stream import (
     _StreamAccumulator,
     _track_run,
     _transient_lock,
+    _validated_model_slug,
     active_runs,
     validate_model_and_effort,
     workspace_fingerprint,
@@ -20,38 +21,118 @@ from agentkit.codex.exec_stream import (
 from agentkit.errors import CodexWriterActiveError, ConfigError
 
 
-def _write_cache(path: Path) -> Path:
+@pytest.fixture
+def models_cache(tmp_path: Path) -> Path:
     payload = {
         "models": [
+            {"slug": "gpt-8-astra", "visibility": "hide"},
+            {"slug": "gpt-7-astra-preview", "visibility": "list"},
+            {"slug": "gpt-6-astra", "visibility": "list", "priority": 1},
             {
                 "slug": "gpt-6.2-astra",
+                "visibility": "list",
+                "priority": 5,
                 "supported_reasoning_levels": [{"effort": "low"}, {"effort": "medium"}, {"effort": "high"}],
             },
+            {"slug": "gpt-5.6-luna", "visibility": "list", "supported_reasoning_levels": ["ultra"]},
             {
                 "slug": "gpt-6-luna",
+                "visibility": "list",
                 "supported_reasoning_levels": ["low", "medium", "high"],
             },
+            {"slug": "gpt-6.10-terra", "visibility": "list"},
+            {"slug": "gpt-6.9-terra", "visibility": "list"},
+            {"slug": "gpt-6-sol", "visibility": "list"},
         ]
     }
+    path = tmp_path / "models_cache.json"
     path.write_text(json.dumps(payload), encoding="utf-8")
     return path
 
 
-def test_validate_model_and_effort_accepts_valid_and_rejects_invalid(tmp_path: Path) -> None:
-    cache = _write_cache(tmp_path / "models_cache.json")
-
-    assert validate_model_and_effort("gpt-6.2-astra", "high", models_cache=cache) is True
-    assert validate_model_and_effort("gpt-6-luna", "medium", models_cache=cache) is True
+def test_validate_model_and_effort_accepts_valid_and_rejects_invalid(models_cache: Path) -> None:
+    assert validate_model_and_effort("gpt-6.2-astra", "high", models_cache=models_cache) is True
+    assert validate_model_and_effort("gpt-6-luna", "medium", models_cache=models_cache) is True
 
     with pytest.raises(ConfigError, match="unsupported Codex model"):
-        validate_model_and_effort("gpt-9-nonexistent", "high", models_cache=cache)
+        validate_model_and_effort("gpt-9-nonexistent", "high", models_cache=models_cache)
 
     with pytest.raises(ConfigError, match="unsupported reasoning effort"):
-        validate_model_and_effort("gpt-6-luna", "ultra", models_cache=cache)
+        validate_model_and_effort("gpt-6-luna", "ultra", models_cache=models_cache)
 
 
 def test_validate_model_and_effort_skips_when_cache_missing(tmp_path: Path) -> None:
     assert validate_model_and_effort("any-model", "high", models_cache=tmp_path / "missing.json") is False
+
+
+@pytest.mark.parametrize(
+    ("model", "expected"),
+    [
+        ("astra", "gpt-6.2-astra"),
+        ("ASTRA-LATEST", "gpt-6.2-astra"),
+        ("Luna", "gpt-6-luna"),
+        ("luna-latest", "gpt-6-luna"),
+        ("terra", "gpt-6.10-terra"),
+        ("sol", "gpt-6-sol"),
+        ("gpt-6-astra", "gpt-6-astra"),
+        ("gpt-8-astra", "gpt-8-astra"),
+    ],
+)
+def test_selects_latest_listed_family_or_preserves_exact_slug(models_cache: Path, model: str, expected: str) -> None:
+    assert _validated_model_slug(model, "medium", models_cache=models_cache) == expected
+
+
+@pytest.mark.parametrize(("alias", "concrete"), [("astra", "gpt-6-astra"), ("luna-latest", "gpt-6-luna")])
+def test_cache_slug_named_like_alias_still_resolves_to_concrete_model(
+    tmp_path: Path, alias: str, concrete: str
+) -> None:
+    cache = tmp_path / "models_cache.json"
+    entries = [{"slug": alias, "visibility": "list"}, {"slug": concrete, "visibility": "list"}]
+    cache.write_text(json.dumps({"models": entries}), encoding="utf-8")
+    for spelling in (alias, alias.upper()):
+        assert _validated_model_slug(spelling, "medium", models_cache=cache) == concrete
+
+
+def test_equal_numeric_versions_use_priority_then_lexical_slug(tmp_path: Path) -> None:
+    cache = tmp_path / "models_cache.json"
+    entries = [
+        {"slug": "gpt-006-astra", "visibility": "list", "priority": 10},
+        {"slug": "gpt-6-astra", "visibility": "list", "priority": 2},
+        {"slug": "gpt-06-astra", "visibility": "list", "priority": 2},
+    ]
+    for order in (entries, entries[::-1]):
+        cache.write_text(json.dumps({"models": order}), encoding="utf-8")
+        assert _validated_model_slug("astra", "high", models_cache=cache) == "gpt-06-astra"
+
+
+def test_alias_validates_effort_against_selected_slug(models_cache: Path) -> None:
+    with pytest.raises(ConfigError, match="gpt-6-luna"):
+        validate_model_and_effort("luna", "ultra", models_cache=models_cache)
+
+
+def test_unavailable_family_reports_only_listed_models(tmp_path: Path) -> None:
+    cache = tmp_path / "models_cache.json"
+    entries = [
+        {"slug": "luna", "visibility": "list"},
+        {"slug": "gpt-6-luna", "visibility": "hide"},
+        {"slug": "gpt-8-luna"},
+        {"slug": "gpt-6-astra", "visibility": "list"},
+        {"slug": "custom-model", "visibility": "list"},
+    ]
+    cache.write_text(json.dumps({"models": entries}), encoding="utf-8")
+    with pytest.raises(ConfigError) as caught:
+        validate_model_and_effort("luna", "medium", models_cache=cache)
+    message = "\n".join(caught.value.advisory.lines(str(caught.value)))
+    assert "gpt-6-astra" in message and "custom-model" in message
+    assert "gpt-6-luna" not in message and "gpt-8-luna" not in message
+
+
+@pytest.mark.parametrize("alias", ["astra", "luna-latest"])
+def test_missing_cache_requires_concrete_slug_for_alias(tmp_path: Path, alias: str) -> None:
+    with pytest.raises(ConfigError) as caught:
+        validate_model_and_effort(alias, "medium", models_cache=tmp_path / "models_cache.json")
+    message = "\n".join(caught.value.advisory.lines(str(caught.value)))
+    assert alias in message and "models_cache.json" in message and "concrete model slug" in message
 
 
 def test_stream_accumulator_extracts_thread_final_and_errors() -> None:
