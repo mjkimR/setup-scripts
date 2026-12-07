@@ -36,7 +36,7 @@ the effort against that model. Without a cache, supply an explicit concrete slug
 
 | Codex role | Default model | Default effort | User overrides |
 | --- | --- | --- | --- |
-| Lead or moonshot | `astra` | `high` | General or task/role-specific |
+| Lead or moonshot | `astra` | `medium` | General or task/role-specific |
 | Read-only acceptance probe | `luna` | `medium` | Probe-specific (e.g., `terra`) or explicitly for all roles |
 
 Apply task- or role-specific overrides over general overrides. Native Neon
@@ -104,7 +104,7 @@ agentkit codex run \
   --cd "/absolute/workspace" \
   --sandbox workspace-write \
   --model astra \
-  --effort high <<'CODEX_PROMPT'
+  --effort medium <<'CODEX_PROMPT'
 $orchestrate
 ...
 CODEX_PROMPT

@@ -39,7 +39,7 @@ family in `~/.codex/models_cache.json`. Ties go to the lowest numeric priority,
 then the lexicographically first slug. Agentkit validates `--effort` against
 the selected model. If the cache is missing, supply an explicit concrete slug.
 
-The `orchestrate-codex` skill defaults to `astra` with `high` effort for lead
+The `orchestrate-codex` skill defaults to `astra` with `medium` effort for lead
 and moonshot runs and `luna` with `medium` effort for read-only acceptance
 probes and scout hints. Record the concrete `model:` from the run output with
 its `session_id:` and `effort:`. Pass that slug to `resume --model` to keep the

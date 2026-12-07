@@ -27,7 +27,7 @@ agentkit codex resume "SESSION_ID" \
   --cd "/absolute/workspace" \
   --sandbox workspace-write \
   --model "${recorded_model:?set recorded_model to the prior model slug}" \
-  --effort high <<'CODEX_PROMPT'
+  --effort medium <<'CODEX_PROMPT'
 ...
 CODEX_PROMPT
 ```

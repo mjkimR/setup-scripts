@@ -66,7 +66,7 @@ so Codex can load `$orchestrate` when acting as execution lead). It uses the
 existing Codex login via `agentkit codex` (stateless streaming over
 `codex exec`, leaving zero scratch files on disk by default, with model/effort
 validation, transient live-writer locking, and workspace fingerprinting).
-Lead and moonshot runs default to `astra` (`high`). Read-only acceptance
+Lead and moonshot runs default to `astra` (`medium`). Read-only acceptance
 probes and scout hints default to `luna` (`medium`). This installer's
 Antigravity target is
 `~/.gemini/config/skills`; it does not install skills for the standalone

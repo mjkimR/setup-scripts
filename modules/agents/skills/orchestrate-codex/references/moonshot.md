@@ -34,7 +34,7 @@ Put the following in the moonshot prompt.
   assigned worktree path.
 
 This editing run in a shared Git checkout uses the moonshot default, `astra`
-at `high` effort. Substitute the selected flags and any model or effort
+at `medium` effort. Substitute the selected flags and any model or effort
 override. Send the prompt through the heredoc without scratch files.
 
 ```bash
@@ -43,7 +43,7 @@ agentkit codex run \
   --sandbox workspace-write \
   --worktree \
   --model astra \
-  --effort high <<'CODEX_PROMPT'
+  --effort medium <<'CODEX_PROMPT'
 ...
 CODEX_PROMPT
 ```
