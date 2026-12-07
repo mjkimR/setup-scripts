@@ -1,6 +1,0 @@
-name: delegate-codex
-description: Delegates bounded work from Gemini in Antigravity when assigning tasks to Codex or Astra
-default: false
-
-targets:
-  - antigravity

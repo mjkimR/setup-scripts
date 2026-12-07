@@ -55,22 +55,22 @@ run_installer polish-doc
 }
 rm "$gemini_skills/polish-doc"
 
-# Codex delegation belongs only to the Antigravity sender, including repeat sync.
-[ ! -e "$gemini_skills/delegate-codex" ] || {
-  echo "FAIL: delegate-codex was installed despite default: false" >&2
+# Codex orchestration belongs only to the Antigravity sender, including repeat sync.
+[ ! -e "$gemini_skills/orchestrate-codex" ] || {
+  echo "FAIL: orchestrate-codex was installed despite default: false" >&2
   exit 1
 }
-run_installer delegate-codex
-run_installer delegate-codex
-[ -L "$gemini_skills/delegate-codex" ] &&
-  cmp -s "$PROJECT_ROOT/modules/agents/skills/delegate-codex/SKILL.md" \
-    "$gemini_skills/delegate-codex/SKILL.md" || {
-  echo "FAIL: delegate-codex was not linked intact to Antigravity" >&2
+run_installer orchestrate-codex
+run_installer orchestrate-codex
+[ -L "$gemini_skills/orchestrate-codex" ] &&
+  cmp -s "$PROJECT_ROOT/modules/agents/skills/orchestrate-codex/SKILL.md" \
+    "$gemini_skills/orchestrate-codex/SKILL.md" || {
+  echo "FAIL: orchestrate-codex was not linked intact to Antigravity" >&2
   exit 1
 }
 for target in "$claude_skills" "$codex_skills"; do
-  [ ! -e "$target/delegate-codex" ] || {
-    echo "FAIL: delegate-codex was installed for an unsupported target" >&2
+  [ ! -e "$target/orchestrate-codex" ] || {
+    echo "FAIL: orchestrate-codex was installed for an unsupported target" >&2
     exit 1
   }
 done

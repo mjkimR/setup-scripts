@@ -53,30 +53,37 @@ modules/agents/skills/install.sh code-sweep # one skill
 | --- | --- | --- |
 | `code-sweep` | Claude Code, Codex | Sweep a repository for AI-era debt: MCP tool surface, cleanup and AI slop, performance, tests, docs. |
 | `decision-brief` | Claude Code, Codex | Recommend on pending decisions; compare options only for real trade-offs. |
-| `delegate-codex` | Antigravity | Delegate work from Gemini directly to Codex CLI and verify the result. |
 | `orchestrate` | Antigravity, Claude Code, Codex | Act as an orchestrator that delegates hands-on work to subagents. |
+| `orchestrate-codex` | Antigravity | Run Gemini as a thin orchestrator with Codex CLI (Astra) as an `$orchestrate` execution lead. |
 | `polish-doc` | Antigravity | Korean Markdown copyediting. |
 | `polish-skill` | Claude Code, Codex | Review a drafted skill and polish its trigger, wording, and router structure. |
 | `research-req` | Claude Code, Codex | Prepare separate, copy-ready Deep Research prompts by topic. |
 | `research-review` | Claude Code, Codex | Review result files and derive conclusions for the current task. |
 
-`delegate-codex` is opt-in: install it with
-`modules/agents/skills/install.sh delegate-codex`. It uses the existing Codex
-login and explicitly defaults each run to `gpt-6.2-astra` with `high` effort.
-This installer's Antigravity target is `~/.gemini/config/skills`; it does not
+`orchestrate-codex` is opt-in: install it with
+`modules/agents/skills/install.sh orchestrate-codex` (and install `orchestrate`
+so Codex can load `$orchestrate` when acting as execution lead). It uses the
+existing Codex login and defaults lead runs to `gpt-6.2-astra` (`high`) and
+read-only acceptance evidence collection to `gpt-6-luna` (`medium`). This
+installer's Antigravity target is `~/.gemini/config/skills`; it does not
 install skills for the standalone Gemini CLI.
 
-Use `delegate-codex` alone for a bounded task, or explicitly invoke `orchestrate`
-alongside it for session-wide delegation. `orchestrate` supplies the general
-parallel-work policy; `delegate-codex` adds direct Astra execution, separate
-Astra code review, and a native Neon acceptance verdict. It does not activate
-`orchestrate` implicitly.
+Invoke `/orchestrate-codex` explicitly in Antigravity to switch main Neon into
+thin orchestrator mode for the session without needing a separate `/orchestrate`
+call. Lead Astra runs in `$orchestrate` mode by default—handling exploration,
+subdelegation, tests, and internal technical review loops—while Neon owns
+direction, task-type verification gates, and final responses. For medium/large,
+high-risk, or ambiguous implementations and formal docs, a fresh native Neon
+acceptance subagent dispatches read-only `gpt-6-luna` probes to gather
+verbatim-grounded evidence and returns only a compact verdict to main Neon;
+small edits, research, and design reviews verify directly.
 
-Users can override model and effort independently. The defaults and general
-overrides apply to that workflow's Codex implementers, reviewers, and optional
-moonshot workers; role-specific choices take precedence. Each session retains
-its resolved options on resume. Native Neon review and global Codex settings
-are unaffected.
+Users can override model and effort independently. General overrides apply to
+lead execution and optional moonshot runs; the evidence collector keeps
+`gpt-6-luna`/`medium` unless overridden for that role (for example,
+`gpt-6.1-terra`) or explicitly across all Codex roles. Role-specific choices
+take precedence, each session retains its resolved options on resume, and
+native Neon review and global Codex settings are unaffected.
 
 The research skills are opt-in at installation:
 
@@ -92,10 +99,12 @@ Deep Research request, then pass downloaded result files to `research-review`.
 Both skills use `agentkit scratch path research` for prompts, preserved reports,
 and reviews. No clipboard or Google account connection is required.
 
-The installer links entire skill directories, including Claude's invocation
-setting in `SKILL.md` and Codex's policy in `agents/openai.yaml`. The research
-skills, `code-sweep`, `decision-brief`, and `orchestrate` disable implicit invocation in both hosts; `meta.yaml`'s `default` only
-controls installation selection, not invocation.
+The installer links entire skill directories, including host invocation
+settings in `SKILL.md` and Codex's policy in `agents/openai.yaml`. The research
+skills, `code-sweep`, `decision-brief`, and `orchestrate` disable implicit
+invocation across their hosts, and `orchestrate-codex` disables implicit
+invocation in Antigravity; `meta.yaml`'s `default` only controls installation
+selection, not invocation.
 
 Git commit gates and hooks are managed by `devkit-gates`.
 [AgentKit](tools/agentkit/README.md) owns repository conventions, verification commands,
