@@ -13,6 +13,7 @@ import click
 
 from . import __version__
 from .commands.agy import agy
+from .commands.codexcmd import codex_group
 from .commands.commitcmd import commit_group
 from .commands.gitcmd import git_group
 from .commands.handoff import handoff
@@ -67,6 +68,7 @@ def cli() -> None:
 
 
 cli.add_command(commit_group)
+cli.add_command(codex_group)
 cli.add_command(handoff)
 cli.add_command(agy)
 cli.add_command(git_group)

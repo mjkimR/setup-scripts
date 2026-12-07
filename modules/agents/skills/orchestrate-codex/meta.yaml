@@ -1,5 +1,5 @@
 name: orchestrate-codex
-description: Orchestrate Gemini in Antigravity with Codex CLI (Astra) as execution lead
+description: Orchestrates Gemini in Antigravity with Codex CLI (Astra) as execution lead
 default: false
 
 targets:

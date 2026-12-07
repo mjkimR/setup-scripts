@@ -62,6 +62,7 @@ class ErrorCode(str, Enum):
     CODEX_NOT_INSTALLED = "CODEX_NOT_INSTALLED"
     CODEX_TIMEOUT = "CODEX_TIMEOUT"
     CODEX_FAILED = "CODEX_FAILED"
+    CODEX_WRITER_ACTIVE = "CODEX_WRITER_ACTIVE"
     NO_COMPLETION_REPORT = "NO_COMPLETION_REPORT"
     QUOTA_EXHAUSTED = "QUOTA_EXHAUSTED"
     PARTIAL_COMMITS = "PARTIAL_COMMITS"
@@ -327,6 +328,25 @@ class CodexNotInstalledError(PreflightError):
     """The Codex CLI is not available."""
 
     code = ErrorCode.CODEX_NOT_INSTALLED
+    actor = Actor.USER
+    retry = Retry.AFTER_FIX
+
+
+class CodexWriterActiveError(PreflightError):
+    """Another live agentkit codex writer is active for the same workspace or session."""
+
+    code = ErrorCode.CODEX_WRITER_ACTIVE
+    actor = Actor.NONE
+    retry = Retry.UNSAFE
+
+
+class CodexRunError(AgentkitError):
+    """A `codex exec` invocation failed or returned runtime errors."""
+
+    exit_code = ExitCode.FAILED
+    code = ErrorCode.CODEX_FAILED
+    actor = Actor.NONE
+    retry = Retry.UNSAFE
 
 
 class AgyPermissionError(PreflightError):

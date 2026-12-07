@@ -1,23 +1,31 @@
 # Continue a task
 
-Wait for the previous process to exit. Resume the recorded lead Astra session
-ID from the same workspace, with fresh output paths for this turn.
+Wait for the previous run to exit (`agentkit codex` refuses overlapping live
+writers on the same workspace or session with `CODEX_WRITER_ACTIVE`). Resume
+the recorded lead Astra `session_id` from the same workspace without writing
+any scratch files.
 
 Keep the recorded resolved model/effort and original sandbox unless the phase
-or user changes them: after a read-only planning or discovery pass is approved
-for edits, pass `--sandbox workspace-write` before `resume` on the same session
-ID to upgrade permissions without losing prior context. Pass `--cd`,
-`--sandbox`, `--model`, and `-c` flags before `resume`. The resumed thread
-retains its earlier `$orchestrate` mode, so `$orchestrate` does not need to be
-re-invoked.
+or user changes them. The resumed thread retains its earlier `$orchestrate`
+mode, so `$orchestrate` does not need to be re-invoked.
 
-The example uses the defaults; substitute the session's resolved values and
-absolute paths.
+When promoting an approved read-only planning or discovery pass to
+implementation on `resume`:
+
+- Pass `--sandbox workspace-write` on the same `session_id`.
+- Include the agreed write scope, acceptance criteria, and Step 1's
+  implementation verification and internal independent read-only technical
+  code-review requirements in the follow-up prompt.
+
+Substitute the session's resolved model/effort, workspace path, and
+`SESSION_ID`:
 
 ```bash
-codex exec --cd "/absolute/workspace" --sandbox workspace-write \
-  --model gpt-6.2-astra -c 'model_reasoning_effort="high"' \
-  resume --json --output-last-message "/absolute/TASK_DIR/followup-final.txt" \
-  "SESSION_ID" - < "/absolute/TASK_DIR/followup.md" \
-  > "/absolute/TASK_DIR/followup-events.jsonl" 2> "/absolute/TASK_DIR/followup-stderr.log"
+agentkit codex resume "SESSION_ID" \
+  --cd "/absolute/workspace" \
+  --sandbox workspace-write \
+  --model gpt-6.2-astra \
+  --effort high <<'CODEX_PROMPT'
+...
+CODEX_PROMPT
 ```

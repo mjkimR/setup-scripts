@@ -1,25 +1,43 @@
 # Moonshot exploration
 
-Keep routine local trade-offs and incremental optimization inside lead Astra's
-`$orchestrate` run. Reserve moonshots—managed by main Neon—for clean-slate,
-independent alternatives free of lead Astra's current framing.
+Run `agentkit codex run` as an independent sibling session using the resolved
+lead/moonshot `--model` and `--effort` from Step 1, without writing scratch
+files. Run the moonshot prompt directly without `$orchestrate` unless the user
+explicitly asks for orchestrated exploration. Run concurrently with the main
+lead only when write paths are isolated (`--worktree` or a separate checkout)
+and the moonshot does not depend on the main lead's pending edits.
 
-Launch immediately when the user requests one. When main Neon identifies a
-high-leverage architectural fork, a substantially simpler/bolder alternative,
-or a stalled measurable optimization, briefly state the hypothesis and bounded
-scope and ask the user whether to launch a sibling moonshot.
+Include in the moonshot prompt:
 
-Launch a separate Codex session for the alternative approach as a sibling
-experiment, without an extra orchestration layer or model setting. Run it
-alongside the main lead only when independent.
+- Absolute workspace path, objective, evaluation criteria, constraints,
+  bounded exploration scope, and stopping condition.
+- Instruction to read workspace agent instructions (`AGENTS.md` or equivalent)
+  before acting, plus an explicit git/publish boundary ("Do not commit, push,
+  or publish" unless already requested by the user).
+- Return report contract: hypotheses, validation evidence, transferable
+  findings, uncertainty, and the worktree path, branch, or diff references so
+  lead Astra can locate and validate findings.
 
-Pass the same objective, evaluation, and constraints as the main task, plus a
-bounded exploration scope and stopping condition.
+Select isolation flags by context:
 
-Isolate experimental writes in a separate workspace (for example,
-`codex exec --worktree` in a Git repository or an explicit isolated workspace
-path). Keep its session ID and output directory distinct from the main task.
+- Editing moonshot inside a Git repository: pass `--cd "/absolute/workspace"`
+  with `--sandbox workspace-write --worktree`.
+- Non-editing moonshot inside a Git repository: pass `--cd "/absolute/workspace"`
+  with `--sandbox read-only` (omit `--worktree`).
+- Outside a Git repository or in an existing separate checkout: pass
+  `--cd "/absolute/isolated-workspace"` (`--skip-git-repo-check` is added
+  automatically outside Git).
 
-Require a return report containing hypotheses, validation evidence, transferable
-findings, and uncertainty. Send useful findings through the responsible lead
-Astra session ID for validation and integration.
+```bash
+agentkit codex run \
+  --cd "/absolute/workspace" \
+  --sandbox workspace-write \
+  --worktree \
+  --model gpt-6.2-astra \
+  --effort high <<'CODEX_PROMPT'
+...
+CODEX_PROMPT
+```
+
+Send useful findings through the responsible lead Astra `session_id` for
+validation and integration.

@@ -1,0 +1,600 @@
+"""Stateless streaming `codex exec` runner, model validator, and workspace fingerprinting.
+
+Streams `codex exec --json` output in memory so callers receive only the
+session ID, errors, workspace fingerprint, and final agent message without
+creating scratch files or polluting the caller's context with intermediate
+tool-call dumps.
+"""
+
+from __future__ import annotations
+
+import contextlib
+import hashlib
+import json
+import os
+import re
+import shutil
+import subprocess
+import tempfile
+import threading
+import time
+from collections.abc import Generator
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any
+
+from .. import gitutil
+from ..errors import (
+    Actor,
+    CodexNotInstalledError,
+    CodexRunError,
+    CodexWriterActiveError,
+    ConfigError,
+    ErrorCode,
+    QuotaError,
+    Retry,
+)
+from .client import duration_seconds
+
+ALLOWED_SANDBOXES = ("workspace-write", "read-only")
+DEFAULT_MODELS_CACHE = Path.home() / ".codex" / "models_cache.json"
+
+_QUOTA_PATTERN = re.compile(r"quota|rate.?limit|usage.?limit|429|too many requests", re.IGNORECASE)
+_AUTH_PATTERN = re.compile(r"unauthenticated|unauthorized|not logged in|login required|401|auth.*fail", re.IGNORECASE)
+_LOCK_DIR_NAME = "agentkit-codex-locks"
+
+
+@dataclass(frozen=True)
+class CodexStreamResult:
+    session_id: str | None
+    exit_code: int
+    sandbox: str
+    model: str
+    effort: str
+    workspace_fingerprint: str
+    final_message: str
+    error_events: tuple[str, ...] = ()
+    stderr_lines: tuple[str, ...] = ()
+    timed_out: bool = False
+    saved_log: Path | None = None
+    stale_locks_cleared: tuple[str, ...] = ()
+
+    def render(self) -> str:
+        """Render a compact, structured text output for agent consumption."""
+        lines = [
+            f"session_id: {self.session_id or 'none'}",
+            f"exit_code: {self.exit_code}",
+            f"sandbox: {self.sandbox}",
+            f"model: {self.model}",
+            f"effort: {self.effort}",
+            f"workspace_fingerprint: {self.workspace_fingerprint}",
+            f"errors: {len(self.error_events) if self.error_events else 'none'}",
+        ]
+        if self.saved_log is not None:
+            lines.append(f"saved_log: {self.saved_log}")
+        if self.error_events:
+            lines.append("--- error_events ---")
+            lines.extend(self.error_events)
+        if self.stderr_lines and (self.exit_code != 0 or self.error_events or not self.final_message):
+            lines.append("--- stderr ---")
+            lines.extend(self.stderr_lines[-30:])
+        lines.append("--- final_message ---")
+        if self.final_message:
+            lines.append(self.final_message)
+        return "\n".join(lines)
+
+
+def _extract_supported_efforts(model_entry: dict[str, Any]) -> list[str]:
+    levels = model_entry.get("supported_reasoning_levels")
+    if not isinstance(levels, list):
+        return []
+    result: list[str] = []
+    for item in levels:
+        if isinstance(item, dict) and isinstance(item.get("effort"), str):
+            result.append(item["effort"])
+        elif isinstance(item, str):
+            result.append(item)
+    return result
+
+
+def validate_model_and_effort(
+    model: str,
+    effort: str,
+    *,
+    models_cache: Path | None = None,
+) -> bool:
+    """Validate model slug and reasoning effort against Codex's non-secret model cache.
+
+    Returns True if validated against an existing cache file, False if the cache
+    file was absent (letting `codex exec` perform runtime validation).
+    """
+    cache_path = models_cache if models_cache is not None else DEFAULT_MODELS_CACHE
+    if not cache_path.is_file():
+        return False
+
+    try:
+        payload = json.loads(cache_path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as error:
+        raise ConfigError(
+            f"failed to parse Codex model cache at {cache_path}: {error}",
+            what_to_report="Codex model metadata cache is unreadable.",
+            details=[str(error)],
+        ) from error
+
+    models = payload.get("models")
+    if not isinstance(models, list):
+        return False
+
+    by_slug: dict[str, dict[str, Any]] = {}
+    for entry in models:
+        if isinstance(entry, dict) and isinstance(entry.get("slug"), str):
+            by_slug[entry["slug"]] = entry
+
+    if not by_slug:
+        return False
+
+    if model not in by_slug:
+        available = ", ".join(sorted(by_slug))
+        raise ConfigError(
+            f"unsupported Codex model {model!r}.",
+            what_to_report=f"Requested Codex model {model!r} is not present in {cache_path}.",
+            details=[f"Available models: {available}"],
+        )
+
+    supported_efforts = _extract_supported_efforts(by_slug[model])
+    if supported_efforts and effort not in supported_efforts:
+        raise ConfigError(
+            f"unsupported reasoning effort {effort!r} for model {model!r}.",
+            what_to_report=f"Reasoning effort {effort!r} is not supported by {model!r}.",
+            details=[f"Supported efforts for {model}: {', '.join(supported_efforts)}"],
+        )
+
+    return True
+
+
+def is_git_worktree(workdir: Path) -> bool:
+    """Return True if workdir is inside a Git working tree."""
+    result = subprocess.run(
+        ["git", "rev-parse", "--is-inside-work-tree"],
+        cwd=str(workdir),
+        capture_output=True,
+        text=True,
+    )
+    return result.returncode == 0 and result.stdout.strip() == "true"
+
+
+def workspace_fingerprint(workdir: Path) -> str:
+    """Compute a deterministic content fingerprint for a Git workspace.
+
+    Covers HEAD commit, `git status --porcelain=v1 -uall`, staged diff,
+    unstaged diff, and untracked file contents. Returns `not-git` outside Git.
+    """
+    resolved = workdir.resolve()
+    if not is_git_worktree(resolved):
+        return "not-git"
+
+    digest = hashlib.sha256()
+    head = gitutil.head_sha(cwd=resolved)
+    digest.update(b"HEAD\0")
+    digest.update(head.encode("utf-8"))
+    digest.update(b"\0")
+
+    status_proc = subprocess.run(
+        ["git", "status", "--porcelain=v1", "-uall", "--no-renames"],
+        cwd=str(resolved),
+        capture_output=True,
+        text=True,
+    )
+    status_out = status_proc.stdout if status_proc.returncode == 0 else ""
+    digest.update(b"STATUS\0")
+    digest.update(status_out.encode("utf-8"))
+    digest.update(b"\0")
+
+    for label, args in (
+        (b"DIFF_CACHED\0", ["git", "diff", "--cached", "--no-ext-diff", "--binary"]),
+        (b"DIFF_WORKTREE\0", ["git", "diff", "--no-ext-diff", "--binary"]),
+    ):
+        proc = subprocess.run(args, cwd=str(resolved), capture_output=True)
+        digest.update(label)
+        if proc.returncode == 0:
+            digest.update(proc.stdout)
+        digest.update(b"\0")
+
+    untracked_proc = subprocess.run(
+        ["git", "ls-files", "--others", "--exclude-standard", "-z"],
+        cwd=str(resolved),
+        capture_output=True,
+    )
+    if untracked_proc.returncode == 0 and untracked_proc.stdout:
+        digest.update(b"UNTRACKED\0")
+        for raw_rel in sorted(untracked_proc.stdout.split(b"\0")):
+            if not raw_rel:
+                continue
+            rel = raw_rel.decode("utf-8", errors="surrogateescape")
+            digest.update(raw_rel)
+            digest.update(b"\0")
+            candidate = resolved / rel
+            try:
+                if candidate.is_symlink():
+                    digest.update(b"L\0")
+                    digest.update(os.readlink(candidate).encode("utf-8", errors="surrogateescape"))
+                elif candidate.is_file():
+                    digest.update(b"F\0")
+                    with candidate.open("rb") as handle:
+                        for chunk in iter(lambda: handle.read(65536), b""):
+                            digest.update(chunk)
+            except OSError:
+                digest.update(b"E\0")
+            digest.update(b"\0")
+
+    return f"sha256:{digest.hexdigest()[:16]}"
+
+
+def _pid_is_alive(pid: int) -> bool:
+    if pid <= 0:
+        return False
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+    return True
+
+
+def _lock_dir() -> Path:
+    override = os.environ.get("AGENTKIT_CODEX_LOCK_DIR")
+    if override:
+        return Path(override)
+    return Path(tempfile.gettempdir()) / _LOCK_DIR_NAME
+
+
+def _lock_path(namespace: str, key: str) -> Path:
+    hashed = hashlib.sha256(key.encode("utf-8")).hexdigest()[:24]
+    return _lock_dir() / f"{namespace}-{hashed}.lock"
+
+
+@contextlib.contextmanager
+def _transient_lock(
+    namespace: str,
+    key: str,
+    *,
+    metadata: dict[str, Any],
+    cleared: list[str],
+) -> Generator[None, None, None]:
+    """Acquire an exclusive transient lock under $TMPDIR and always remove on exit."""
+    path = _lock_path(namespace, key)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    payload = json.dumps(
+        {"pid": os.getpid(), "started_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), **metadata}
+    )
+
+    for _ in range(2):
+        try:
+            fd = os.open(str(path), os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
+        except FileExistsError:
+            try:
+                existing = json.loads(path.read_text(encoding="utf-8"))
+            except (OSError, json.JSONDecodeError):
+                existing = {}
+            holder_pid = existing.get("pid")
+            if isinstance(holder_pid, int) and _pid_is_alive(holder_pid):
+                raise CodexWriterActiveError(
+                    f"another live Codex {namespace} is active (pid={holder_pid}, target={key}).",
+                    what_to_report=(
+                        f"A previous Codex {namespace} process (PID {holder_pid}) is still running on {key}. "
+                        "Wait for it to finish or terminate it before launching another run."
+                    ),
+                    details=[
+                        f"Lock file: {path}",
+                        f"Started at: {existing.get('started_at', 'unknown')}",
+                    ],
+                ) from None
+            with contextlib.suppress(OSError):
+                path.unlink()
+            cleared.append(f"{namespace}:{holder_pid or 'unknown'}")
+        else:
+            with os.fdopen(fd, "w", encoding="utf-8") as handle:
+                handle.write(payload + "\n")
+            break
+    else:
+        raise CodexWriterActiveError(
+            f"could not acquire lock for Codex {namespace} ({key}).",
+            what_to_report=f"Lock contention prevented starting Codex {namespace} on {key}.",
+        )
+
+    try:
+        yield
+    finally:
+        with contextlib.suppress(OSError):
+            path.unlink()
+
+
+@dataclass
+class _StreamAccumulator:
+    session_id: str | None = None
+    final_message: str = ""
+    error_events: list[str] = field(default_factory=list)
+
+    def feed_line(self, raw_line: str) -> None:
+        line = raw_line.strip()
+        if not line:
+            return
+        try:
+            event = json.loads(line)
+        except json.JSONDecodeError:
+            return
+        if not isinstance(event, dict):
+            return
+
+        event_type = str(event.get("type") or "")
+        if event_type == "thread.started":
+            thread_id = event.get("thread_id")
+            if isinstance(thread_id, str) and thread_id:
+                self.session_id = thread_id
+            return
+
+        if event_type == "item.completed":
+            item = event.get("item")
+            if isinstance(item, dict):
+                item_type = str(item.get("type") or "")
+                if item_type == "agent_message" and isinstance(item.get("text"), str):
+                    self.final_message = item["text"]
+                if item.get("status") == "failed" or "error" in item_type:
+                    self.error_events.append(line)
+            return
+
+        if "error" in event_type.lower() or "fail" in event_type.lower() or event.get("status") == "failed":
+            self.error_events.append(line)
+
+
+def _drain_stream(stream: Any, target: list[str]) -> None:
+    if stream is None:
+        return
+    try:
+        for line in stream:
+            target.append(line.rstrip("\r\n"))
+    finally:
+        with contextlib.suppress(OSError):
+            stream.close()
+
+
+def _resolve_codex_bin(executable: str) -> str:
+    resolved = shutil.which(executable)
+    if resolved is None:
+        raise CodexNotInstalledError(
+            f"Codex CLI executable {executable!r} was not found on PATH.",
+            what_to_report="Codex CLI is not installed or not on PATH.",
+            details=["Install Codex CLI and ensure `codex` is reachable on PATH."],
+        )
+    return resolved
+
+
+def _classify_failure(result: CodexStreamResult) -> CodexRunError | QuotaError:
+    combined = "\n".join([*result.error_events, *result.stderr_lines])
+    if _QUOTA_PATTERN.search(combined):
+        return QuotaError(
+            "Codex CLI reported a quota or rate limit error.",
+            what_to_report="Codex CLI hit a quota or rate limit; do not retry unchanged.",
+            details=list(result.error_events[-5:] or result.stderr_lines[-5:]),
+        )
+    if _AUTH_PATTERN.search(combined):
+        return CodexRunError(
+            "Codex CLI reported an authentication error.",
+            code=ErrorCode.CODEX_FAILED,
+            actor=Actor.USER,
+            retry=Retry.AFTER_FIX,
+            what_to_report="Codex CLI authentication is missing or expired; user login is required.",
+            details=list(result.error_events[-5:] or result.stderr_lines[-5:]),
+        )
+    if result.timed_out:
+        return CodexRunError(
+            "Codex CLI timed out before exiting.",
+            code=ErrorCode.CODEX_TIMEOUT,
+            actor=Actor.NONE,
+            retry=Retry.UNSAFE,
+            what_to_report=(
+                f"Codex CLI timed out (session_id={result.session_id or 'none'}). "
+                "Inspect partial workspace changes before resuming."
+            ),
+            details=list(result.stderr_lines[-10:]),
+        )
+    return CodexRunError(
+        f"Codex CLI failed (exit_code={result.exit_code}, errors={len(result.error_events)}).",
+        code=ErrorCode.CODEX_FAILED,
+        actor=Actor.NONE,
+        retry=Retry.UNSAFE,
+        what_to_report=(
+            f"Codex CLI exited with code {result.exit_code} "
+            f"(session_id={result.session_id or 'none'}). Inspect partial changes before resuming."
+        ),
+        details=list(result.error_events[-5:] or result.stderr_lines[-10:]),
+    )
+
+
+def run_codex_stream(
+    prompt: str,
+    *,
+    workdir: Path,
+    sandbox: str,
+    model: str,
+    effort: str,
+    session_id: str | None = None,
+    worktree: bool = False,
+    timeout: str | None = None,
+    save_log: Path | None = None,
+    executable: str = "codex",
+    models_cache: Path | None = None,
+) -> CodexStreamResult:
+    """Execute `codex exec` (or `codex exec resume`) and stream-filter JSONL output."""
+    if sandbox not in ALLOWED_SANDBOXES:
+        raise ConfigError(
+            f"unsupported sandbox {sandbox!r}.",
+            what_to_report=f"Sandbox must be one of: {', '.join(ALLOWED_SANDBOXES)}.",
+        )
+
+    resolved_dir = workdir.resolve()
+    if not resolved_dir.is_dir():
+        raise ConfigError(
+            f"workspace directory does not exist: {resolved_dir}",
+            what_to_report=f"Target workspace directory does not exist: {resolved_dir}.",
+        )
+
+    if not prompt.strip():
+        raise ConfigError(
+            "Codex prompt is empty.",
+            what_to_report="Provide a non-empty prompt via stdin or --prompt.",
+        )
+
+    in_git = is_git_worktree(resolved_dir)
+    if worktree:
+        if session_id is not None:
+            raise ConfigError(
+                "--worktree cannot be combined with resume.",
+                what_to_report="Resume operates on an existing session workspace; omit --worktree.",
+            )
+        if not in_git:
+            raise ConfigError(
+                "--worktree requires a Git repository.",
+                what_to_report=f"{resolved_dir} is not a Git repository; pass an isolated --cd path instead.",
+            )
+        if sandbox != "workspace-write":
+            raise ConfigError(
+                "--worktree is only for workspace-write runs.",
+                what_to_report="Omit --worktree for read-only runs.",
+            )
+
+    codex_bin = _resolve_codex_bin(executable)
+    validate_model_and_effort(model, effort, models_cache=models_cache)
+    timeout_seconds = duration_seconds(timeout) if timeout else None
+
+    cmd = [
+        codex_bin,
+        "exec",
+        "--cd",
+        str(resolved_dir),
+        "--sandbox",
+        sandbox,
+        "--model",
+        model,
+        "-c",
+        f'model_reasoning_effort="{effort}"',
+    ]
+    if not in_git:
+        cmd.append("--skip-git-repo-check")
+    if worktree:
+        cmd.append("--worktree")
+
+    if session_id is not None:
+        cmd.extend(["resume", "--json", session_id, "-"])
+    else:
+        cmd.extend(["--json", "-"])
+
+    cleared_locks: list[str] = []
+    with contextlib.ExitStack() as stack:
+        if sandbox == "workspace-write" and not worktree:
+            stack.enter_context(
+                _transient_lock(
+                    "workspace",
+                    str(resolved_dir),
+                    metadata={"workspace": str(resolved_dir), "session_id": session_id},
+                    cleared=cleared_locks,
+                )
+            )
+        if session_id is not None:
+            stack.enter_context(
+                _transient_lock(
+                    "session",
+                    session_id,
+                    metadata={"workspace": str(resolved_dir), "session_id": session_id},
+                    cleared=cleared_locks,
+                )
+            )
+
+        log_handle = None
+        resolved_log: Path | None = None
+        if save_log is not None:
+            resolved_log = save_log.resolve()
+            resolved_log.parent.mkdir(parents=True, exist_ok=True)
+            log_handle = stack.enter_context(resolved_log.open("w", encoding="utf-8"))
+
+        proc = subprocess.Popen(
+            cmd,
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+        )
+
+        stderr_lines: list[str] = []
+        stderr_thread = threading.Thread(target=_drain_stream, args=(proc.stderr, stderr_lines), daemon=True)
+        stderr_thread.start()
+
+        timed_out = False
+        timer: threading.Timer | None = None
+        if timeout_seconds is not None:
+
+            def _kill_on_timeout() -> None:
+                nonlocal timed_out
+                timed_out = True
+                with contextlib.suppress(OSError):
+                    proc.kill()
+
+            timer = threading.Timer(timeout_seconds, _kill_on_timeout)
+            timer.daemon = True
+            timer.start()
+
+        acc = _StreamAccumulator(session_id=session_id)
+        try:
+            assert proc.stdin is not None
+            try:
+                proc.stdin.write(prompt)
+                if not prompt.endswith("\n"):
+                    proc.stdin.write("\n")
+            except BrokenPipeError:
+                pass
+            finally:
+                with contextlib.suppress(OSError):
+                    proc.stdin.close()
+
+            assert proc.stdout is not None
+            for raw_line in proc.stdout:
+                if log_handle is not None:
+                    log_handle.write(raw_line)
+                acc.feed_line(raw_line)
+        finally:
+            if timer is not None:
+                timer.cancel()
+            with contextlib.suppress(OSError):
+                if proc.stdout is not None:
+                    proc.stdout.close()
+            exit_code = proc.wait()
+            stderr_thread.join(timeout=5)
+
+    if timed_out:
+        exit_code = 124
+
+    fingerprint = workspace_fingerprint(resolved_dir)
+    result = CodexStreamResult(
+        session_id=acc.session_id,
+        exit_code=exit_code,
+        sandbox=sandbox,
+        model=model,
+        effort=effort,
+        workspace_fingerprint=fingerprint,
+        final_message=acc.final_message.strip(),
+        error_events=tuple(acc.error_events),
+        stderr_lines=tuple(stderr_lines),
+        timed_out=timed_out,
+        saved_log=resolved_log,
+        stale_locks_cleared=tuple(cleared_locks),
+    )
+    return result
+
+
+def raise_if_failed(result: CodexStreamResult) -> None:
+    """Raise a structured AgentkitError when a CodexStreamResult indicates failure."""
+    if result.timed_out or result.exit_code != 0 or result.error_events:
+        raise _classify_failure(result)

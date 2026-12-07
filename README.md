@@ -63,20 +63,24 @@ modules/agents/skills/install.sh code-sweep # one skill
 `orchestrate-codex` is opt-in: install it with
 `modules/agents/skills/install.sh orchestrate-codex` (and install `orchestrate`
 so Codex can load `$orchestrate` when acting as execution lead). It uses the
-existing Codex login and defaults lead runs to `gpt-6.2-astra` (`high`) and
-read-only acceptance evidence collection to `gpt-6-luna` (`medium`). This
-installer's Antigravity target is `~/.gemini/config/skills`; it does not
-install skills for the standalone Gemini CLI.
+existing Codex login via `agentkit codex` (stateless streaming over
+`codex exec`, leaving zero scratch files on disk by default, with model/effort
+validation, transient live-writer locking, and workspace fingerprinting) and
+defaults lead runs to `gpt-6.2-astra` (`high`) and read-only acceptance probes
+to `gpt-6-luna` (`medium`). This installer's Antigravity target is
+`~/.gemini/config/skills`; it does not install skills for the standalone
+Gemini CLI.
 
 Invoke `/orchestrate-codex` explicitly in Antigravity to switch main Neon into
 thin orchestrator mode for the session without needing a separate `/orchestrate`
 call. Lead Astra runs in `$orchestrate` mode by default—handling exploration,
 subdelegation, tests, and internal technical review loops—while Neon owns
-direction, task-type verification gates, and final responses. For medium/large,
-high-risk, or ambiguous implementations and formal docs, a fresh native Neon
-acceptance subagent dispatches read-only `gpt-6-luna` probes to gather
-verbatim-grounded evidence and returns only a compact verdict to main Neon;
-small edits, research, and design reviews verify directly.
+direction, task-type verification gates, and final responses. For
+implementations and formal persisted docs, a fresh native Neon acceptance
+subagent checks the workspace fingerprint, dispatches read-only `gpt-6-luna`
+probes against neutral criteria, and returns a compact verdict (bounded at 2
+fix-recheck rounds); localized low-risk edits, research, and design reviews
+verify directly.
 
 Users can override model and effort independently. General overrides apply to
 lead execution and optional moonshot runs; the evidence collector keeps

@@ -17,6 +17,7 @@ uv tool install --editable tools/agentkit
 agentkit commit onboard|analyze|config        per-repo config, onboarding, history analysis
 agentkit commit context [--mode low|default|high]  conventions + staged diff; no mutations
 agentkit commit verify [--only test|lint]     run the repo's verify commands, echoing each first
+agentkit codex run|resume|fingerprint         stateless streaming `codex exec` runner, live-writer lock, and workspace fingerprint
 agentkit handoff work --to agy|codex --doc F  have another agent CLI continue a handoff document
 agentkit handoff prompt --doc F               print the pickup prompt for an interactive session
 agentkit handoff polish [paths…]              delegate Markdown copyediting to agy
@@ -84,7 +85,7 @@ src/agentkit/
   scratch.py      per-repository scratch space for agent working files
   ui.py           tagged console output
   agy/            Antigravity CLI adapter: invocation, log parsing, permissions
-  codex/          Codex CLI adapter: headless `codex exec` invocation
+  codex/          Codex CLI adapter: headless `codex exec` client and stateless JSONL stream runner (`exec_stream.py`)
   devkit/         personal developer utilities (diff export, review/commit prompts, clipboard)
   handoff/        work: continue a handoff document (spec/progress/result); polish: copyediting delegation
   commands/       click bindings (domain modules stay click-free)
