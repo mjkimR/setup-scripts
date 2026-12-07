@@ -1,8 +1,11 @@
 from __future__ import annotations
 
 import json
+import re
 import stat
 import subprocess
+import sys
+import time
 from pathlib import Path
 
 import pytest
@@ -34,6 +37,16 @@ if mode == "fail_event":
     sys.exit(0)
 
 print(json.dumps({"type": "thread.started", "thread_id": "thr-abc-123"}), flush=True)
+if mode == "hold":
+    print(json.dumps({"type": "turn.started"}), flush=True)
+    item = {"id": "0", "type": "command_execution", "command": "pwd"}
+    print(json.dumps({"type": "item.started", "item": item}), flush=True)
+    print(json.dumps({"type": "item.completed", "item": {**item, "exit_code": 0}}), flush=True)
+    deadline = time.monotonic() + 15
+    while not os.path.exists(os.environ["STUB_RELEASE"]):
+        if time.monotonic() >= deadline:
+            sys.exit("test did not release the Codex stub")
+        time.sleep(0.01)
 print(json.dumps({"type": "item.completed", "item": {"id": "1", "type": "command_execution", "aggregated_output": "NOISE_" * 200}}), flush=True)
 print(json.dumps({"type": "item.completed", "item": {"id": "2", "type": "agent_message", "text": "Verified result."}}), flush=True)
 """
@@ -232,6 +245,7 @@ def test_codex_run_reports_quota_and_error_events(tmp_path: Path, monkeypatch: p
     assert res.exit_code == 1
     assert "QUOTA_EXHAUSTED" in res.output
     assert "session_id: thr-quota" in res.output
+    assert not any((tmp_path / "locks").glob("*"))
 
     monkeypatch.setenv("STUB_MODE", "fail_event")
     res2 = runner.invoke(
@@ -241,6 +255,7 @@ def test_codex_run_reports_quota_and_error_events(tmp_path: Path, monkeypatch: p
     )
     assert res2.exit_code == 1
     assert "CODEX_FAILED" in res2.output
+    assert not any((tmp_path / "locks").glob("*"))
 
 
 def test_codex_fingerprint_command(tmp_path: Path) -> None:
@@ -249,3 +264,103 @@ def test_codex_fingerprint_command(tmp_path: Path) -> None:
     res = runner.invoke(cli, ["codex", "fingerprint", "--cd", str(repo)])
     assert res.exit_code == 0
     assert res.output.strip().startswith("sha256:")
+
+
+@pytest.mark.parametrize(
+    ("action", "sandbox", "model", "effort"),
+    [
+        (["run"], "read-only", "gpt-6-luna", "medium"),
+        (["resume", "thr-abc-123"], "workspace-write", "gpt-6.2-astra", "high"),
+    ],
+)
+def test_codex_status_during_execution(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, action: list[str], sandbox: str, model: str, effort: str
+) -> None:
+    stub, calls, cache = _make_stub(tmp_path)
+    workspace = tmp_path / "workspace"
+    workspace.mkdir()
+    lock_dir = tmp_path / "locks"
+    release = tmp_path / "release"
+    monkeypatch.setenv("AGENTKIT_CODEX_BIN", str(stub))
+    monkeypatch.setenv("AGENTKIT_CODEX_MODELS_CACHE", str(cache))
+    monkeypatch.setenv("AGENTKIT_CODEX_LOCK_DIR", str(lock_dir))
+    monkeypatch.setenv("STUB_CALLS", str(calls))
+    monkeypatch.setenv("STUB_MODE", "hold")
+    monkeypatch.setenv("STUB_RELEASE", str(release))
+
+    runner = CliRunner()
+
+    def status(*args: str) -> str:
+        result = runner.invoke(cli, ["codex", "status", *args])
+        assert result.exit_code == 0, result.output
+        return result.output
+
+    command = [
+        sys.executable,
+        "-m",
+        "agentkit.cli",
+        "codex",
+        *action,
+        "--cd",
+        str(workspace),
+        "--sandbox",
+        sandbox,
+        "--model",
+        model,
+        "--effort",
+        effort,
+        "--prompt",
+        "Inspect files",
+    ]
+    with subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True) as proc:
+        try:
+            deadline = time.monotonic() + 10
+            while "item.completed" not in (active := status()):
+                assert proc.poll() is None, proc.communicate()
+                assert time.monotonic() < deadline, active
+                time.sleep(0.02)
+
+            assert f"pid: {proc.pid} " in active
+            assert "session_id: thr-abc-123" in active
+            assert f"model: {model}" in active
+            assert f"effort: {effort}" in active
+            assert f"sandbox: {sandbox}" in active
+            assert f"workspace: {workspace.resolve()}" in active
+            assert "turns: 1" in active
+            assert "items_started: 1" in active
+            assert "items_completed: 1" in active
+            assert "last_event: item.completed" in active
+            assert "last_item: command_execution" in active
+            assert re.search(r"\belapsed: \d+s\b", active)
+            assert re.search(r"\bage: \d+s\b", active)
+            assert "thr-abc-123" in status("--cd", str(workspace))
+            assert status("--cd", str(tmp_path)) == "No active Codex runs.\n"
+            assert list(workspace.iterdir()) == []
+            # Keep a real record to simulate a stale file once this runner's PID is dead.
+            (record,) = lock_dir.glob("*.json")
+            snapshot = record.read_bytes()
+        finally:
+            release.touch()
+            stdout, stderr = proc.communicate(timeout=10)
+
+    assert proc.returncode == 0, stderr
+    assert stderr == ""
+    assert stdout.splitlines() == [
+        "session_id: thr-abc-123",
+        "exit_code: 0",
+        f"sandbox: {sandbox}",
+        f"model: {model}",
+        f"effort: {effort}",
+        "workspace_fingerprint: not-git",
+        "errors: none",
+        "--- final_message ---",
+        "Verified result.",
+    ]
+    assert not any(lock_dir.glob("*"))
+    assert list(workspace.iterdir()) == []
+    lock_dir.mkdir(exist_ok=True)
+    record.write_bytes(snapshot)
+    record.chmod(0o600)
+    assert status() == "No active Codex runs.\n"
+    assert not any(lock_dir.glob("*"))
+    assert len(calls.read_text(encoding="utf-8").splitlines()) == 1

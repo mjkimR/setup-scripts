@@ -17,7 +17,7 @@ uv tool install --editable tools/agentkit
 agentkit commit onboard|analyze|config        per-repo config, onboarding, history analysis
 agentkit commit context [--mode low|default|high]  conventions + staged diff; no mutations
 agentkit commit verify [--only test|lint]     run the repo's verify commands, echoing each first
-agentkit codex run|resume|fingerprint         stateless streaming `codex exec` runner, live-writer lock, and workspace fingerprint
+agentkit codex run|resume|status|fingerprint  run or resume Codex, inspect active runs, or fingerprint a workspace
 agentkit handoff work --to agy|codex --doc F  have another agent CLI continue a handoff document
 agentkit handoff prompt --doc F               print the pickup prompt for an interactive session
 agentkit handoff polish [paths…]              delegate Markdown copyediting to agy
@@ -29,6 +29,22 @@ agentkit devkit copy-diff                     export staged diff to temp file & 
 agentkit devkit prompt commit|review          generate commit message or code review prompt
 devkit copy-diff|prompt                       standalone CLI alias (installed alongside agentkit)
 ```
+
+## Codex run status
+
+Run `agentkit codex status` in another terminal to check active `run` and
+`resume` processes. Use `agentkit codex status --cd PATH` to filter by
+workspace. Each entry shows the agentkit runner's PID, elapsed time, session
+ID when known, model, effort, sandbox, workspace, turn and item counts, and
+the most recent tracked milestone with its age. An empty result prints
+`No active Codex runs.`
+
+Status reads local snapshots without calling Codex or consuming tokens.
+Both sandbox modes use the temporary lock directory outside the workspace by
+default. If that location cannot safely hold snapshots, agentkit uses a
+per-user temporary directory. `AGENTKIT_CODEX_LOCK_DIR` overrides the location.
+If snapshot storage is unavailable, the run continues with its usual output.
+Each runner removes its snapshot on normal exit.
 
 ## Scratch space
 

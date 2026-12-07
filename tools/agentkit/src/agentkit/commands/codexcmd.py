@@ -4,12 +4,14 @@ from __future__ import annotations
 
 import os
 import sys
+import time
 from pathlib import Path
 
 import click
 
 from ..codex.exec_stream import (
     ALLOWED_SANDBOXES,
+    active_runs,
     raise_if_failed,
     run_codex_stream,
     workspace_fingerprint,
@@ -39,7 +41,7 @@ def _codex_bin_from_env() -> str:
 
 @click.group("codex")
 def codex_group() -> None:
-    """Stateless streaming `codex exec` execution and workspace fingerprinting."""
+    """Run Codex, inspect active runs, and fingerprint workspaces."""
 
 
 @codex_group.command("run")
@@ -59,7 +61,7 @@ def codex_group() -> None:
     "--save-log",
     default=None,
     type=click.Path(path_type=Path),
-    help="Optional path to tee raw JSONL events (zero files written by default).",
+    help="Optional path to save raw JSONL events.",
 )
 @click.option("--prompt", "prompt_option", default=None, help="Prompt text; defaults to reading stdin.")
 def run_cmd(
@@ -72,7 +74,7 @@ def run_cmd(
     save_log: Path | None,
     prompt_option: str | None,
 ) -> None:
-    """Start a fresh `codex exec` session and emit filtered output without scratch files."""
+    """Start a fresh `codex exec` session and emit filtered output."""
     prompt = _read_prompt(prompt_option)
     result = run_codex_stream(
         prompt,
@@ -107,7 +109,7 @@ def run_cmd(
     "--save-log",
     default=None,
     type=click.Path(path_type=Path),
-    help="Optional path to tee raw JSONL events (zero files written by default).",
+    help="Optional path to save raw JSONL events.",
 )
 @click.option("--prompt", "prompt_option", default=None, help="Follow-up prompt text; defaults to reading stdin.")
 def resume_cmd(
@@ -120,7 +122,7 @@ def resume_cmd(
     save_log: Path | None,
     prompt_option: str | None,
 ) -> None:
-    """Resume a recorded `codex exec` session ID without scratch files."""
+    """Resume a recorded `codex exec` session by ID."""
     prompt = _read_prompt(prompt_option)
     result = run_codex_stream(
         prompt,
@@ -136,6 +138,36 @@ def resume_cmd(
     )
     click.echo(result.render())
     raise_if_failed(result)
+
+
+@codex_group.command("status")
+@click.option("--cd", "workdir", type=click.Path(path_type=Path), help="Show only runs in this workspace.")
+def status_cmd(workdir: Path | None) -> None:
+    """Show active Codex runs and their latest progress using local state."""
+    runs = active_runs(workdir)
+    if not runs:
+        click.echo("No active Codex runs.")
+        return
+
+    now = time.time()
+    for index, run in enumerate(runs):
+        if index:
+            click.echo()
+        elapsed = max(0, int(now - run["started_at"]))
+        age = max(0, int(now - run["updated_at"]))
+        activity = f"last_event: {run['last_event']}  age: {age}s"
+        if run["last_item"]:
+            activity += f"  last_item: {run['last_item']}"
+            if run["last_item_summary"]:
+                activity += f" ({run['last_item_summary']})"
+        click.echo(
+            f"pid: {run['pid']}  elapsed: {elapsed}s  session_id: {run['session_id'] or 'pending'}\n"
+            f"model: {run['model']}  effort: {run['effort']}  sandbox: {run['sandbox']}\n"
+            f"workspace: {run['workspace']}\n"
+            f"turns: {run['turns_started']}  items_started: {run['items_started']}  "
+            f"items_completed: {run['items_completed']}\n"
+            f"{activity}"
+        )
 
 
 @codex_group.command("fingerprint")

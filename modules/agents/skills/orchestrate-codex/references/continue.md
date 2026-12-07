@@ -1,24 +1,20 @@
 # Continue a task
 
-Wait for the previous run to exit (`agentkit codex` refuses overlapping live
-writers on the same workspace or session with `CODEX_WRITER_ACTIVE`). Resume
-the recorded lead Astra `session_id` from the same workspace without writing
-any scratch files.
+Wait for the previous run to exit. Overlapping live writers on the same
+workspace or session trigger `CODEX_WRITER_ACTIVE`.
 
-Keep the recorded resolved model/effort and original sandbox unless the phase
-or user changes them. The resumed thread retains its earlier `$orchestrate`
-mode, so `$orchestrate` does not need to be re-invoked.
+Resume the recorded lead `session_id` from the same workspace. The session
+retains `$orchestrate` mode without another invocation. Keep the recorded
+model, effort, and sandbox unless the user or task phase changes them.
 
-When promoting an approved read-only planning or discovery pass to
-implementation on `resume`:
+When an approved read-only discovery or planning pass moves to implementation,
+resume the same ID with `--sandbox workspace-write`. In the follow-up prompt,
+give the agreed write scope and acceptance criteria and include all Step 1
+implementation verification and independent read-only technical review
+requirements.
 
-- Pass `--sandbox workspace-write` on the same `session_id`.
-- Include the agreed write scope, acceptance criteria, and Step 1's
-  implementation verification and internal independent read-only technical
-  code-review requirements in the follow-up prompt.
-
-Substitute the session's resolved model/effort, workspace path, and
-`SESSION_ID`:
+Use a single-quoted heredoc without scratch files. Substitute the recorded
+session ID, workspace, and resolved settings in this implementation example.
 
 ```bash
 agentkit codex resume "SESSION_ID" \

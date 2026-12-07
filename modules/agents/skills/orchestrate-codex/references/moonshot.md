@@ -1,32 +1,41 @@
 # Moonshot exploration
 
-Run `agentkit codex run` as an independent sibling session using the resolved
-lead/moonshot `--model` and `--effort` from Step 1, without writing scratch
-files. Run the moonshot prompt directly without `$orchestrate` unless the user
-explicitly asks for orchestrated exploration. Run concurrently with the main
-lead only when write paths are isolated (`--worktree` or a separate checkout)
-and the moonshot does not depend on the main lead's pending edits.
+Run the moonshot as an independent sibling using `agentkit codex run`. Send
+the prompt directly without `$orchestrate` unless the user explicitly asks
+for orchestrated exploration. Run it alongside the lead only if the write
+paths are isolated (`--worktree` or a separate checkout) and the experiment
+can proceed independently of the lead's pending edits.
 
-Include in the moonshot prompt:
+Choose the sandbox by whether the moonshot edits files. Choose the working
+directory and worktree flag by where it runs.
 
-- Absolute workspace path, objective, evaluation criteria, constraints,
-  bounded exploration scope, and stopping condition.
+| Workspace | Editing | Non-editing |
+| --- | --- | --- |
+| Shared Git checkout, `--cd "/absolute/workspace"` | `--sandbox workspace-write --worktree` | `--sandbox read-only` |
+| Existing separate checkout or outside Git, `--cd "/absolute/isolated-workspace"` | `--sandbox workspace-write` | `--sandbox read-only` |
+
+The wrapper adds `--skip-git-repo-check` automatically outside Git.
+
+Put the following in the moonshot prompt.
+
+- Absolute workspace path from `--cd`. With `--worktree`, identify this as
+  the source checkout and direct the sibling to resolve task paths and make
+  edits inside the worktree assigned by `agentkit`. With an existing separate
+  checkout, give that checkout's own path as the working directory.
+- Objective, evaluation criteria, constraints, bounded exploration scope,
+  and stopping condition.
 - Instruction to read workspace agent instructions (`AGENTS.md` or equivalent)
-  before acting, plus an explicit git/publish boundary ("Do not commit, push,
-  or publish" unless already requested by the user).
-- Return report contract: hypotheses, validation evidence, transferable
-  findings, uncertainty, and the worktree path, branch, or diff references so
-  lead Astra can locate and validate findings.
+  before acting.
+- Explicit Git boundary. Default to “Do not commit, push, or publish”. If the
+  user explicitly requested any of those actions, authorize only those requested.
+- Required report with hypotheses, validation evidence, transferable findings,
+  and uncertainty. Request a worktree path, branch, or diff references the lead
+  can locate. When reporting a path for a `--worktree` run, give the actual
+  assigned worktree path.
 
-Select isolation flags by context:
-
-- Editing moonshot inside a Git repository: pass `--cd "/absolute/workspace"`
-  with `--sandbox workspace-write --worktree`.
-- Non-editing moonshot inside a Git repository: pass `--cd "/absolute/workspace"`
-  with `--sandbox read-only` (omit `--worktree`).
-- Outside a Git repository or in an existing separate checkout: pass
-  `--cd "/absolute/isolated-workspace"` (`--skip-git-repo-check` is added
-  automatically outside Git).
+Substitute the selected flags and resolved moonshot model and effort in this
+example for an editing run in a shared Git checkout. Send the prompt through
+the heredoc without scratch files.
 
 ```bash
 agentkit codex run \
@@ -39,5 +48,5 @@ agentkit codex run \
 CODEX_PROMPT
 ```
 
-Send useful findings through the responsible lead Astra `session_id` for
+Send useful findings through the responsible lead's `session_id` for
 validation and integration.

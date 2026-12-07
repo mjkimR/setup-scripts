@@ -2,26 +2,29 @@
 
 Streams `codex exec --json` output in memory so callers receive only the
 session ID, errors, workspace fingerprint, and final agent message without
-creating scratch files or polluting the caller's context with intermediate
+creating workspace scratch files or polluting the caller's context with intermediate
 tool-call dumps.
 """
 
 from __future__ import annotations
 
 import contextlib
+import fcntl
 import hashlib
 import json
 import os
 import re
 import shutil
+import stat
 import subprocess
 import tempfile
 import threading
 import time
+import uuid
 from collections.abc import Generator
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any
+from typing import IO, Any
 
 from .. import gitutil
 from ..errors import (
@@ -42,6 +45,22 @@ DEFAULT_MODELS_CACHE = Path.home() / ".codex" / "models_cache.json"
 _QUOTA_PATTERN = re.compile(r"quota|rate.?limit|usage.?limit|429|too many requests", re.IGNORECASE)
 _AUTH_PATTERN = re.compile(r"unauthenticated|unauthorized|not logged in|login required|401|auth.*fail", re.IGNORECASE)
 _LOCK_DIR_NAME = "agentkit-codex-locks"
+_RUN_FILENAME = re.compile(r"run-[0-9a-f]{32}\.json")
+_STAGING_FILENAME = re.compile(r"\.run-[0-9a-f]{32}-([1-9][0-9]{0,9})\.tmp")
+_STATUS_BYTE_LIMIT = 32768
+_MILESTONES = {"thread.started", "turn.started", "item.started", "item.completed", "turn.completed", "turn.failed"}
+_ITEM_TYPES = {
+    "agent_message",
+    "reasoning",
+    "command_execution",
+    "file_change",
+    "mcp_tool_call",
+    "dynamic_tool_call",
+    "collab_tool_call",
+    "web_search",
+    "todo_list",
+    "error",
+}
 
 
 @dataclass(frozen=True)
@@ -310,11 +329,116 @@ def _transient_lock(
             path.unlink()
 
 
+def _status_directories(*, create: bool = False) -> Generator[Path, None, None]:
+    """Prefer the existing lock directory without reserving a shared writer namespace."""
+    try:
+        directory = _lock_dir()
+    except OSError:
+        return
+    uid = os.getuid()
+    candidates = [(directory, create)]
+    if not os.environ.get("AGENTKIT_CODEX_LOCK_DIR"):
+        try:
+            root = directory.parent.stat()
+        except OSError:
+            return
+        if root.st_uid not in (0, uid) or (root.st_mode & 0o022 and not root.st_mode & stat.S_ISVTX):
+            return
+        private_root = root.st_uid == uid and not root.st_mode & 0o077
+        candidates = [
+            (directory, create and private_root),
+            (directory.with_name(f"{_LOCK_DIR_NAME}-{uid}"), create),
+        ]
+
+    for path, make_directory in candidates:
+        with contextlib.suppress(OSError):
+            if make_directory:
+                path.mkdir(mode=0o700, parents=True, exist_ok=True)
+            info = path.lstat()
+            if stat.S_ISDIR(info.st_mode) and info.st_mode & 0o022:
+                # The sticky bit protects children from peers, but the parent
+                # owner also needs to be trusted to prevent path replacement.
+                if not info.st_mode & stat.S_ISVTX or info.st_uid not in (0, uid):
+                    continue
+                path = path / f"status-{uid}"
+                if create:
+                    path.mkdir(mode=0o700, exist_ok=True)
+                info = path.lstat()
+            if stat.S_ISDIR(info.st_mode) and info.st_uid == uid and not info.st_mode & 0o022:
+                yield path
+
+
+def _item_summary(item: dict[str, Any]) -> str | None:
+    # Only persist structural metadata. Commands, paths, text and tool output can be sensitive.
+    exit_code = item.get("exit_code")
+    if type(exit_code) is int and -255 <= exit_code <= 255:
+        return f"exit {exit_code}"
+    changes = item.get("changes")
+    if isinstance(changes, list):
+        return f"{len(changes)} changes"
+    status = item.get("status")
+    if isinstance(status, str) and status in ("pending", "in_progress", "completed", "failed"):
+        return status
+    return None
+
+
+@dataclass
+class _RunStatus:
+    path: Path
+    snapshot: dict[str, Any]
+    published: IO[str] | None = None
+
+    def write(self) -> None:
+        temp_path = self.path.with_name(f".{self.path.stem}-{os.getpid()}.tmp")
+        handle = None
+        try:
+            fd = os.open(temp_path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
+            handle = os.fdopen(fd, "w", encoding="ascii")
+            fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            json.dump(self.snapshot, handle, separators=(",", ":"))
+            handle.flush()
+            temp_path.replace(self.path)
+            # Keep the current inode locked until the next one is visible. This
+            # identifies the runner even when a hard-killed process's PID is reused.
+            previous, self.published, handle = self.published, handle, None
+            if previous is not None:
+                previous.close()
+        except OSError:
+            pass  # Observability is best effort. It must never interrupt the runner.
+        finally:
+            if handle is not None:
+                with contextlib.suppress(OSError):
+                    handle.close()
+                with contextlib.suppress(OSError):
+                    temp_path.unlink()
+
+    def observe(self, event_type: str, event: dict[str, Any], session_id: str | None) -> None:
+        if event_type not in _MILESTONES:
+            return
+        record = self.snapshot
+        if event_type in ("item.started", "item.completed"):
+            item = event.get("item")
+            if not isinstance(item, dict):
+                return
+            key = "items_started" if event_type == "item.started" else "items_completed"
+            record[key] += 1
+            kind = item.get("type")
+            record["last_item"] = kind if isinstance(kind, str) and kind in _ITEM_TYPES else "other"
+            record["last_item_summary"] = _item_summary(item)
+        elif event_type == "turn.started":
+            record["turns_started"] += 1
+        record["session_id"] = session_id[:256] if session_id else None
+        record["last_event"] = event_type
+        record["updated_at"] = time.time()
+        self.write()
+
+
 @dataclass
 class _StreamAccumulator:
     session_id: str | None = None
     final_message: str = ""
     error_events: list[str] = field(default_factory=list)
+    status: _RunStatus | None = None
 
     def feed_line(self, raw_line: str) -> None:
         line = raw_line.strip()
@@ -332,9 +456,8 @@ class _StreamAccumulator:
             thread_id = event.get("thread_id")
             if isinstance(thread_id, str) and thread_id:
                 self.session_id = thread_id
-            return
 
-        if event_type == "item.completed":
+        elif event_type == "item.completed":
             item = event.get("item")
             if isinstance(item, dict):
                 item_type = str(item.get("type") or "")
@@ -342,10 +465,131 @@ class _StreamAccumulator:
                     self.final_message = item["text"]
                 if item.get("status") == "failed" or "error" in item_type:
                     self.error_events.append(line)
-            return
-
-        if "error" in event_type.lower() or "fail" in event_type.lower() or event.get("status") == "failed":
+        elif "error" in event_type.lower() or "fail" in event_type.lower() or event.get("status") == "failed":
             self.error_events.append(line)
+
+        if self.status is not None:
+            self.status.observe(event_type, event, self.session_id)
+
+
+@contextlib.contextmanager
+def _track_run(
+    *, workdir: Path, sandbox: str, model: str, effort: str, session_id: str | None
+) -> Generator[_StreamAccumulator, None, None]:
+    acc = _StreamAccumulator(session_id=session_id)
+    directory = next(_status_directories(create=True), None)
+    if directory is None:
+        yield acc
+        return
+
+    started = time.time()
+    status = _RunStatus(
+        directory / f"run-{uuid.uuid4().hex}.json",
+        {
+            "pid": os.getpid(),
+            "workspace": str(workdir),
+            "sandbox": sandbox,
+            "model": model[:256],
+            "effort": effort[:256],
+            "session_id": session_id[:256] if session_id else None,
+            "started_at": started,
+            "updated_at": started,
+            "turns_started": 0,
+            "items_started": 0,
+            "items_completed": 0,
+            "last_event": "resume.started" if session_id is not None else "run.started",
+            "last_item": None,
+            "last_item_summary": None,
+        },
+    )
+    acc.status = status
+    try:
+        status.write()
+        yield acc
+    finally:
+        with contextlib.suppress(OSError):
+            status.path.unlink()
+        if status.published is not None:
+            with contextlib.suppress(OSError):
+                status.published.close()
+
+
+def _valid_snapshot(record: Any) -> bool:
+    if not isinstance(record, dict):
+        return False
+    pid = record.get("pid")
+    if type(pid) is not int or not 0 < pid <= 2**31 - 1:
+        return False
+    if not all(
+        type(record.get(key)) is int and record[key] >= 0
+        for key in ("turns_started", "items_started", "items_completed")
+    ):
+        return False
+    for key in ("started_at", "updated_at"):
+        value = record.get(key)
+        if type(value) not in (int, float) or not 0 <= value < 253_402_300_800:  # UTC year 10000
+            return False
+    if not all(isinstance(record.get(key), str) for key in ("workspace", "model", "effort", "last_event")):
+        return False
+    if record.get("sandbox") not in ALLOWED_SANDBOXES:
+        return False
+    return all(
+        key in record and (record[key] is None or isinstance(record[key], str))
+        for key in ("session_id", "last_item", "last_item_summary")
+    )
+
+
+def _read_active_run(entry: os.DirEntry[str]) -> dict[str, Any] | None:
+    if not entry.is_file(follow_symlinks=False):
+        return None
+    fd = os.open(entry.path, os.O_RDONLY | os.O_NONBLOCK | os.O_NOFOLLOW)
+    with os.fdopen(fd, "rb") as handle:
+        info = os.fstat(fd)
+        if not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid() or info.st_size > _STATUS_BYTE_LIMIT:
+            return None
+        data = handle.read(_STATUS_BYTE_LIMIT + 1)
+        if len(data) > _STATUS_BYTE_LIMIT:
+            return None
+        record = json.loads(data)
+        if not _valid_snapshot(record):
+            return None
+        try:
+            # Concurrent readers can acquire a shared lock on an orphan; only the
+            # publishing runner holds an exclusive lock, including on quiet turns.
+            fcntl.flock(handle, fcntl.LOCK_SH | fcntl.LOCK_NB)
+        except BlockingIOError:
+            return record
+        # A writer releases its old inode only after publishing the next one.
+        # If the name changed in the meantime, return our complete older sample.
+        if not os.path.samestat(info, os.stat(entry.path, follow_symlinks=False)):
+            return record
+        os.unlink(entry.path)
+        return None
+
+
+def _clear_staging_file(entry: os.DirEntry[str], pid: int) -> None:
+    info = entry.stat(follow_symlinks=False)
+    if stat.S_ISREG(info.st_mode) and info.st_uid == os.getuid() and pid <= 2**31 - 1 and not _pid_is_alive(pid):
+        os.unlink(entry.path)
+
+
+def active_runs(workdir: Path | None = None) -> list[dict[str, Any]]:
+    """Read local progress and reclaim files left by runners that exited abruptly."""
+    workspace = str(workdir.resolve()) if workdir is not None else None
+    runs: list[dict[str, Any]] = []
+    for directory in _status_directories():
+        with contextlib.suppress(OSError), os.scandir(directory) as entries:
+            for entry in entries:
+                try:
+                    if _RUN_FILENAME.fullmatch(entry.name):
+                        record = _read_active_run(entry)
+                        if record is not None and (workspace is None or record["workspace"] == workspace):
+                            runs.append(record)
+                    elif staging := _STAGING_FILENAME.fullmatch(entry.name):
+                        _clear_staging_file(entry, int(staging[1]))
+                except (OSError, ValueError, RecursionError):
+                    continue
+    return sorted(runs, key=lambda run: (run["started_at"], run["pid"]))
 
 
 def _drain_stream(stream: Any, target: list[str]) -> None:
@@ -518,6 +762,9 @@ def run_codex_stream(
             resolved_log.parent.mkdir(parents=True, exist_ok=True)
             log_handle = stack.enter_context(resolved_log.open("w", encoding="utf-8"))
 
+        acc = stack.enter_context(
+            _track_run(workdir=resolved_dir, sandbox=sandbox, model=model, effort=effort, session_id=session_id)
+        )
         proc = subprocess.Popen(
             cmd,
             stdin=subprocess.PIPE,
@@ -546,7 +793,6 @@ def run_codex_stream(
             timer.daemon = True
             timer.start()
 
-        acc = _StreamAccumulator(session_id=session_id)
         try:
             assert proc.stdin is not None
             try:
