@@ -16,17 +16,21 @@ run_installer() {
   HOME="$test_home" PATH="/usr/bin:/bin" bash "$INSTALLER" "$@" >"$test_root/install.out" 2>&1
 }
 
-# 1. Non-interactive default run: should only install default: true skills (handoff)
+# 1. Non-interactive default run: should only install default: true skills
 run_installer
 
 gemini_skills="$test_home/.gemini/config/skills"
 claude_skills="$test_home/.claude/skills"
 codex_skills="$test_home/.codex/skills"
 
-[ -L "$claude_skills/handoff" ] || {
-  echo "FAIL: handoff was not symlinked to Claude by default" >&2
-  exit 1
-}
+for skill in code-sweep decision-brief; do
+  for target in "$claude_skills" "$codex_skills"; do
+    [ -L "$target/$skill" ] || {
+      echo "FAIL: $skill was not symlinked to $target by default" >&2
+      exit 1
+    }
+  done
+done
 
 [ ! -e "$gemini_skills/polish-doc" ] || {
   echo "FAIL: polish-doc was installed despite default: false" >&2

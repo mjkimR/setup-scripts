@@ -41,12 +41,12 @@ backups, and legacy sandbox compatibility.
 
 The **Sync AI Agent skills** option installs skills and their required CLI tools.
 Each skill's `meta.yaml` declares supported agents and default selection;
-`handoff`, `decision-brief`, and `code-sweep` are selected by default.
+`decision-brief` and `code-sweep` are selected by default.
 
 ```bash
 modules/agents/skills/install.sh            # interactive menu, or defaults without a TTY
 modules/agents/skills/install.sh --all      # all skills in this installer
-modules/agents/skills/install.sh handoff    # one skill
+modules/agents/skills/install.sh code-sweep # one skill
 ```
 
 | Skill | Agents | Purpose |
@@ -54,7 +54,6 @@ modules/agents/skills/install.sh handoff    # one skill
 | `code-sweep` | Claude Code, Codex | Sweep a repository for AI-era debt: MCP tool surface, cleanup and AI slop, performance, tests, docs. |
 | `decision-brief` | Claude Code, Codex | Recommend on pending decisions; compare options only for real trade-offs. |
 | `delegate-codex` | Antigravity | Delegate work from Gemini directly to Codex CLI and verify the result. |
-| `handoff` | Claude Code | Write a portable session handoff document. |
 | `orchestrate` | Antigravity, Claude Code, Codex | Act as an orchestrator that delegates hands-on work to subagents. |
 | `polish-doc` | Antigravity | Korean Markdown copyediting. |
 | `polish-skill` | Claude Code, Codex | Review a drafted skill and polish its trigger, wording, and router structure. |
