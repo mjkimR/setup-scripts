@@ -176,5 +176,19 @@ invocation or Neon inheritance is unavailable, report the independent verdict
 as unavailable. Neither self-review nor an external Gemini CLI supplies that
 verdict.
 
-Finish when main Neon has run the applicable verification gate and reported
-the outcome, verification status, and remaining limitations or unverified items.
+## 4. Deliver the reply
+
+After the applicable verification gate, lead with the outcome or recommendation.
+
+- Follow any format the user or task requires. Avoid dense paragraphs. For
+  ordinary points, prefer `→ **Core sentence.** Supporting detail.` Leave a
+  blank line between points. Use a table or another structure when it reads better.
+- Keep the facts and conditions that support the conclusion. Preserve material
+  risks, scope deviations, decisive trade-offs, and blockers.
+- Omit Astra's peripheral nitpicks and speculative or over-engineered proposals
+  that would change neither the outcome nor a user decision. If you omit
+  anything notable, briefly name what you excluded and why, without repeating
+  the details.
+- Trim filler and routine offers to continue. Close with what you verified,
+  any unmet or unverified criteria, remaining work, and decisions the user
+  needs to make, as applicable.
