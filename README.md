@@ -53,12 +53,31 @@ modules/agents/skills/install.sh handoff    # one skill
 | --- | --- | --- |
 | `code-sweep` | Claude Code, Codex | Sweep a repository for AI-era debt: MCP tool surface, cleanup and AI slop, performance, tests, docs. |
 | `decision-brief` | Claude Code, Codex | Recommend on pending decisions; compare options only for real trade-offs. |
+| `delegate-codex` | Antigravity | Delegate work from Gemini directly to Codex CLI and verify the result. |
 | `handoff` | Claude Code | Write a portable session handoff document. |
 | `orchestrate` | Antigravity, Claude Code, Codex | Act as an orchestrator that delegates hands-on work to subagents. |
 | `polish-doc` | Antigravity | Korean Markdown copyediting. |
 | `polish-skill` | Claude Code, Codex | Review a drafted skill and polish its trigger, wording, and router structure. |
 | `research-req` | Claude Code, Codex | Prepare separate, copy-ready Deep Research prompts by topic. |
 | `research-review` | Claude Code, Codex | Review result files and derive conclusions for the current task. |
+
+`delegate-codex` is opt-in: install it with
+`modules/agents/skills/install.sh delegate-codex`. It uses the existing Codex
+login and explicitly defaults each run to `gpt-6.2-astra` with `high` effort.
+This installer's Antigravity target is `~/.gemini/config/skills`; it does not
+install skills for the standalone Gemini CLI.
+
+Use `delegate-codex` alone for a bounded task, or explicitly invoke `orchestrate`
+alongside it for session-wide delegation. `orchestrate` supplies the general
+parallel-work policy; `delegate-codex` adds direct Astra execution, separate
+Astra code review, and a native Neon acceptance verdict. It does not activate
+`orchestrate` implicitly.
+
+Users can override model and effort independently. The defaults and general
+overrides apply to that workflow's Codex implementers, reviewers, and optional
+moonshot workers; role-specific choices take precedence. Each session retains
+its resolved options on resume. Native Neon review and global Codex settings
+are unaffected.
 
 The research skills are opt-in at installation:
 
