@@ -132,8 +132,8 @@ Every brief carries:
   section requires. Return "none" when nothing qualifies.
 - Priority, by consequence, not by how serious it sounds:
   - `P1`: a real bug, security or data-loss risk; a measured performance
-    problem; doc drift that misleads a person or agent acting on it; a test
-    that proves nothing; MCP tool overlap that confuses agents.
+    problem; doc drift or contradiction that misleads a person or agent acting
+    on it; a test that proves nothing; MCP tool overlap that confuses agents.
   - `P2`: maintainability debt with a clear payoff, such as duplicated or
     dead code, slow tests, or bloated docs.
   - Anything below `P2` is a nitpick; leave it out.
@@ -149,14 +149,15 @@ Every brief carries:
 
 **Cross-batch finder**: the finder brief, plus every batch's findings and
 read access to the whole scope. Look only for what no single batch could
-see: duplicated functionality, shared-code candidates, and overlaps across
-batches.
+see: duplicated functionality, shared-code candidates, overlaps, and
+contradictions across batches.
 
 **Verifier**:
 
 - The findings to check, numbered, with their evidence.
-- Start from "refuted"; pass a finding only when the code confirms its
-  evidence. Edit nothing, and do not run the reference's Verify section.
+- Start from "refuted"; pass a finding only when the code (or both cited
+  docs, for a doc-to-doc conflict) confirms its evidence. Edit nothing, and
+  do not run the reference's Verify section.
 - Return one line per finding: `<n>: passed | refuted, <reason>`. Done when
   every finding has a verdict.
 
