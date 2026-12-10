@@ -13,7 +13,7 @@ Descriptions; Responses), Classify, Plan, Guards, Verify.
 Find every tool the server exposes before rating any of them:
 
 - Registration patterns:
-  `rg -n '@mcp\.tool|@server\.tool|server\.tool\(|\.add_tool\(|registerTool\(|@\w+\.list_tools|server\.setRequestHandler\(ListToolsRequestSchema|"tools/list"'`.
+  `rg -n -g '!*.md' 'FastMCP\(|McpServer\(|@\w+\.tool\b|\w*[sS]erver\.tool\(|\.add_tool\(|registerTool\(|@\w+\.list_tools|ListToolsRequestSchema|"tools/list"'`.
 - Follow each hit to the tool's name, description, input schema, output
   shape, and annotations (`readOnlyHint`, `destructiveHint`, `idempotentHint`,
   `openWorldHint`; see `ToolAnnotations` in the MCP schema,
@@ -30,15 +30,22 @@ Collect this per tool before rating:
 
 1. Call logs or telemetry, when the repository has them: call counts, error
    rates, and which parameters vary across calls.
-2. Otherwise, static references: `rg -n '<tool_name>'` across tests, prompts,
-   skills, agent guides, and docs, excluding the definition itself.
-3. "No usage data" means no call logs or telemetry and zero static
+2. Otherwise, static references across tests, prompts, skills, agent
+   guides, and docs, excluding the definition itself. Search by a qualified
+   form: the registered name inside quotes or backticks, or prefixed with the
+   server name as clients see it, such as `mcp__<server>__<tool_name>`. A
+   bare name such as `search` or `get` matches unrelated code and proves
+   nothing.
+3. Error and remediation text: error messages, hints, or other tools'
+   descriptions in code that tell an agent to call the tool. Such a tool is
+   not a removal candidate, whatever its call count.
+4. "No usage data" means no call logs or telemetry and zero static
    references outside the definition. Write exactly that in the Evidence
    column.
 
 ### Tools
 
-- No calls and no references: candidate for removal.
+- No calls, no references, and no remediation text: candidate for removal.
 - Overlap: two tools whose descriptions or handlers do the same job, or one
   tool that is always called right after another with its output. Compare
   handler bodies, and look for shared helpers called with the same arguments.
@@ -160,6 +167,6 @@ Cleanup, for descriptions and responses:
 - If the server can start without side effects, a live `tools/list` matches
   the approved plan: names, schemas, descriptions, and annotations.
 - An existing test or a live call exercises each changed tool.
-- `rg -n '<old_name>'` for every removed or renamed tool returns no hits, or
-  only intended ones, such as a changelog entry.
+- The qualified-form `rg` from Usage evidence, for every removed or renamed
+  tool, returns no hits, or only intended ones, such as a changelog entry.
 - Responses still carry what each documented caller reads.

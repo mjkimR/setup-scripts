@@ -1,5 +1,5 @@
 name: code-sweep
-description: Sweeps a repository for AI-era debt across MCP tool surface, code cleanup, performance, tests, and docs
+description: Sweeps a repository for AI-era debt across MCP tool and CLI command surfaces, code cleanup, performance, tests, and docs
 default: true
 
 targets:

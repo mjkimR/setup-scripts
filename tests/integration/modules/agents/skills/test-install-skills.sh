@@ -31,6 +31,7 @@ for skill in code-sweep decision-brief; do
     }
   done
 done
+[ -f "$claude_skills/code-sweep/references/cli-surface.md" ] || { echo "FAIL: code-sweep references/cli-surface.md did not resolve through the skill link" >&2; exit 1; }
 
 [ ! -e "$gemini_skills/polish-doc" ] || {
   echo "FAIL: polish-doc was installed despite default: false" >&2

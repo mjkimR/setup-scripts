@@ -2,9 +2,9 @@
 name: code-sweep
 description: >-
   Runs a periodic sweep of a repository's AI-written code and docs: MCP tool
-  surface, code cleanup including AI slop removal, performance, test
-  profiling, and doc drift, compression, and splitting. Use only when the
-  user explicitly invokes /code-sweep or $code-sweep.
+  and CLI command surfaces, code cleanup including AI slop removal,
+  performance, test profiling, and doc drift, compression, and splitting.
+  Use only when the user explicitly invokes /code-sweep or $code-sweep.
 disable-model-invocation: true
 ---
 
@@ -22,7 +22,10 @@ rewrite. A sweep that finds nothing worth changing is a legitimate result.
      docs. If docs is chosen, which of drift, compress, split. Offer MCP
      surface too when
      `rg -l -g '!*.md' 'FastMCP\(|McpServer\(|@\w+\.tool\b|@\w+\.list_tools|\.add_tool\(|registerTool\(|ListToolsRequestSchema'`
-     finds the repository's own MCP server.
+     finds the repository's own MCP server. Offer CLI surface too when the
+     repository declares a CLI entry point: pyproject `[project.scripts]`,
+     package.json `bin`, a Cargo `[[bin]]`, or a framework command
+     registration. If none is found, ask whether the repository has a CLI.
    - **Scope**: whole repository, specific paths, or changes since a commit.
    - **Mode**: `audit` (find and verify, change nothing) or `apply` (apply
      `auto` findings, ask about `ask` findings, then apply the approved ones).
@@ -48,10 +51,10 @@ time, and any failing test IDs, or "no tests") are recorded.
   for its role from Subagent briefs below.
 - Within an area, split the scope into path batches and run them in parallel.
   Never give two concurrent subagents overlapping files to modify.
-- Run areas sequentially, in this order: MCP surface, code cleanup,
-  performance, tests, docs (drift, then compress, then split). Later areas
-  must see the code that earlier areas left; code cleanup also removes what
-  retired MCP tools leave behind.
+- Run areas sequentially, in this order: MCP surface, CLI surface, code
+  cleanup, performance, tests, docs (drift, then compress, then split). Later
+  areas must see the code that earlier areas left; code cleanup also removes
+  what retired surfaces leave behind.
 - Once work is delegated, wait for its result instead of redoing it.
 
 ## Area references
@@ -63,6 +66,7 @@ orchestrator. Do not load references for unselected areas.
 | Area | Reference |
 | --- | --- |
 | MCP surface | [references/mcp-surface.md](references/mcp-surface.md) |
+| CLI surface | [references/cli-surface.md](references/cli-surface.md) |
 | Code cleanup, including AI slop removal | [references/code-cleanup.md](references/code-cleanup.md) |
 | Performance | [references/performance.md](references/performance.md) |
 | Tests | [references/tests.md](references/tests.md) |
@@ -89,11 +93,13 @@ items where they conflict.
    class definitions in the finder brief.
 4. **Ask** (apply mode). Before applying anything in the area, present its
    `ask` findings in one message, in the format below, and wait. A reference
-   that defines its own plan format, such as MCP surface, uses that instead.
+   that defines its own plan format, such as MCP surface or CLI surface, uses
+   that instead.
    Done when every question has an answer.
 5. **Apply** `auto` and approved `ask` findings through applier subagents
-   with disjoint write scopes. Done when each applied finding appears in
-   `git diff`.
+   with disjoint write scopes. Done when every finding has an applier
+   verdict and each `applied` change appears in `git diff` beyond the
+   pre-existing dirty set.
 6. **Verify the area.** Rerun the tests and compare with the baseline, and run
    the reference's Verify section. If anything regressed, fix it or revert
    that change (see Rules). Pass/fail must match,
@@ -133,13 +139,14 @@ Every brief carries:
 - Priority, by consequence, not by how serious it sounds:
   - `P1`: a real bug, security or data-loss risk; a measured performance
     problem; doc drift or contradiction that misleads a person or agent acting
-    on it; a test that proves nothing; MCP tool overlap that confuses agents.
+    on it; a test that proves nothing; MCP tool overlap that confuses agents;
+    CLI command overlap that confuses users or agents choosing a command.
   - `P2`: maintainability debt with a clear payoff, such as duplicated or
     dead code, slow tests, or bloated docs.
   - Anything below `P2` is a nitpick; leave it out.
 - Priority says how much a fix matters; class says how risky it is to
-  apply. Rate them independently. MCP necessity ratings are a third,
-  separate axis.
+  apply. Rate them independently. Surface necessity ratings, for MCP tools
+  and CLI commands, are a third, separate axis.
 - Classes, where the reference does not decide:
   - `auto`: evident, low risk, behavior preserved.
   - `ask`: a judgment call, a behavior or public-interface change, or
@@ -163,8 +170,9 @@ contradictions across batches.
 
 **Applier**:
 
-- The findings to apply, numbered, each with the user's decision verbatim:
-  the chosen option and any change attached to the approval.
+- The findings to apply, numbered, each with its class; for `ask` findings,
+  the user's decision verbatim: the chosen option and any change attached
+  to the approval.
 - Its write scope, disjoint from concurrent appliers, and the pre-existing
   dirty set. Change only files in the write scope.
 - The test command. Run only the tests covering files in the write scope;

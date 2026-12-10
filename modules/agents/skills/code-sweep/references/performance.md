@@ -101,6 +101,11 @@ conditional requests".
 
 ## Classify
 
+Each N+1, batching, or startup finding carries a required measurement field:
+the query count or startup time, with the input and the command that
+measured it. For N+1 and batching, write "not countable" when the repository
+cannot count queries.
+
 - `auto`: none by default. A query change that is provably equivalent and
   covered by a test touching that code path may be `auto` only when the
   result set and ordering stay identical.
@@ -130,8 +135,8 @@ conditional requests".
 - Measurement means query counts, timings, or profiler output before and
   after. A structural N+1 or batching finding needs no timing to be `ask`;
   the loop and call site are its evidence. If the repository can count
-  queries, record the count for an input with more than one item before
-  applying it.
+  queries, the finder measures the count for an input with more than one
+  item and records it in the measurement field.
 - Count queries with whatever the repository already has: ORM query logging,
   a test-time query counter, `EXPLAIN`, or the APM.
 - Don't add caches to hide N+1. Fix the access pattern first.
@@ -147,11 +152,11 @@ conditional requests".
 
 ## Verify
 
-- For applied N+1 or batching fixes, measure the query count for the same
-  input and compare it with the count recorded before applying.
+- For applied N+1 or batching fixes, rerun the measurement field's command
+  on its input and compare the query count with the recorded one.
 - Confirm that results, ordering and pagination are unchanged.
-- For startup changes, rerun the same measurement and compare it with the
-  number recorded before.
+- For startup changes, rerun the measurement field's command and compare
+  the time with the recorded one.
 - For conditional requests, exercise all three cases:
   1. A first request returns 200 with a validator.
   2. A repeat request with `If-None-Match` returns 304 with no body.

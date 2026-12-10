@@ -57,8 +57,8 @@ Remove filler and duplication so each doc says what it must in the fewest words.
 - Keep warnings, caveats and safety notes even when they sound like filler.
 - Do not join lines or strip whitespace to make a doc look shorter.
 - Leave instruction files written for agents (`AGENTS.md`, `SKILL.md`) terse
-  but intact. Their repetition is sometimes deliberate emphasis; ask before
-  removing it.
+  but intact. Classify removing their repetition as `ask`; it is sometimes
+  deliberate emphasis.
 
 ## Verify
 

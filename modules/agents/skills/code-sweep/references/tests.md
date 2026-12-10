@@ -7,16 +7,17 @@ Guards, Verify.
 
 ## Find
 
-The baseline holds only counts and wall time, so before batching, the
+The baseline holds no per-test durations, so before batching, the
 orchestrator runs the full suite at most twice more: once for the duration
 report (step 1) and, if step 5 applies, once in parallel. Batch finders get
-that output and rerun only their own suspected flaky tests.
+that full output and rerun only their own suspected flaky tests.
 Examples use pytest and Jest; for any other runner, use its equivalent.
 
 1. **Where the time goes.** List the slowest tests and split setup, call and
    teardown.
-   - pytest: `pytest --durations=30 --durations-min=0.5`. Setup time that
-     dominates points to fixtures.
+   - pytest: `pytest --durations=0 -rxXs`. Finders take the slowest 30
+     entries over 0.5 s from it. Setup time that dominates points to
+     fixtures.
    - Jest: per-file times from `--verbose`, and `--logHeapUsage` for memory
      growth.
 2. **Fixture cost.** Rank fixtures by total setup time across the suite. Look
@@ -151,7 +152,7 @@ Examples use pytest and Jest; for any other runner, use its equivalent.
   flakes and approved changes, such as a strengthened assertion that now
   exposes a real bug. Report time added by un-skipped or un-focused tests
   separately.
-- For each test you touched, rerun it alone, and in random order if an
+- For each test touched in this area, rerun it alone, and in random order if an
   order-randomizing plugin is installed, so you know it does not depend on its
   neighbours.
 - For each flake fix, rerun the test 20 times and report the pass count.
