@@ -97,6 +97,25 @@ for skill in research-req research-review; do
   }
 done
 
+# review-triage is opt-in across all three hosts and preserves its host policy.
+for target in "$gemini_skills" "$claude_skills" "$codex_skills"; do
+  [ ! -e "$target/review-triage" ] || {
+    echo "FAIL: review-triage was installed despite default: false" >&2
+    exit 1
+  }
+done
+run_installer review-triage
+run_installer review-triage
+review_triage_src="$PROJECT_ROOT/modules/agents/skills/review-triage"
+for target in "$gemini_skills" "$claude_skills" "$codex_skills"; do
+  [ -L "$target/review-triage" ] &&
+    cmp -s "$review_triage_src/SKILL.md" "$target/review-triage/SKILL.md" &&
+    cmp -s "$review_triage_src/agents/openai.yaml" "$target/review-triage/agents/openai.yaml" || {
+    echo "FAIL: review-triage installation did not preserve the skill and host policy" >&2
+    exit 1
+  }
+done
+
 # 3. Full install run with --all
 run_installer --all
 

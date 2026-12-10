@@ -59,6 +59,7 @@ modules/agents/skills/install.sh code-sweep # one skill
 | `polish-skill` | Claude Code, Codex | Review a drafted skill and polish its trigger, wording, and router structure. |
 | `research-req` | Claude Code, Codex | Prepare separate, copy-ready Deep Research prompts by topic. |
 | `research-review` | Claude Code, Codex | Review result files and derive conclusions for the current task. |
+| `review-triage` | Antigravity, Claude Code, Codex | Triage code-review findings and constrain delegated reviewers against raw dumps, rare-case priority inflation, and over-engineering. |
 
 `orchestrate-codex` is opt-in: install it with
 `modules/agents/skills/install.sh orchestrate-codex` (and install `orchestrate`
@@ -107,11 +108,10 @@ Both skills use `agentkit scratch path research` for prompts, preserved reports,
 and reviews. No clipboard or Google account connection is required.
 
 The installer links entire skill directories, including host invocation
-settings in `SKILL.md` and Codex's policy in `agents/openai.yaml`. The research
-skills, `code-sweep`, `decision-brief`, and `orchestrate` disable implicit
-invocation across their hosts, and `orchestrate-codex` disables implicit
-invocation in Antigravity; `meta.yaml`'s `default` only controls installation
-selection, not invocation.
+settings in `SKILL.md` and Codex's policy in `agents/openai.yaml`. The research skills, `code-sweep`, `decision-brief`, `orchestrate`, and
+`review-triage` disable implicit invocation across their hosts, and
+`orchestrate-codex` disables implicit invocation in Antigravity; `meta.yaml`'s
+`default` only controls installation selection, not invocation.
 
 Git commit gates and hooks are managed by `devkit-gates`.
 [AgentKit](tools/agentkit/README.md) owns repository conventions, verification commands,

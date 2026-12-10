@@ -1,0 +1,8 @@
+name: review-triage
+description: Triages code-review findings and constrains delegated reviewers to prevent raw subagent dumps, priority inflation on rare cases, and over-engineering
+default: false
+
+targets:
+  - antigravity
+  - claude
+  - codex
