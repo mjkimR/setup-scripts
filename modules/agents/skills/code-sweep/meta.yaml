@@ -3,5 +3,6 @@ description: Sweeps a repository for AI-era debt across MCP tool and CLI command
 default: true
 
 targets:
+  - antigravity
   - claude
   - codex

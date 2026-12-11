@@ -51,7 +51,7 @@ modules/agents/skills/install.sh code-sweep # one skill
 
 | Skill | Agents | Purpose |
 | --- | --- | --- |
-| `code-sweep` | Claude Code, Codex | Sweep a repository for AI-era debt: MCP tool and CLI command surfaces, cleanup and AI slop, performance, tests, docs. |
+| `code-sweep` | Antigravity, Claude Code, Codex | Sweep a repository for AI-era debt: MCP tool and CLI command surfaces, cleanup and AI slop, performance, tests, docs. |
 | `decision-brief` | Antigravity, Claude Code, Codex | Recommend on pending decisions; compare options only for real trade-offs. |
 | `orchestrate` | Antigravity, Claude Code, Codex | Act as an orchestrator that delegates hands-on work to subagents. |
 | `orchestrate-codex` | Antigravity | Run Gemini as a thin orchestrator with Codex CLI (Astra) as an `$orchestrate` execution lead. |

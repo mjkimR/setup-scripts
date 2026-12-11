@@ -24,17 +24,13 @@ claude_skills="$test_home/.claude/skills"
 codex_skills="$test_home/.codex/skills"
 
 for skill in code-sweep decision-brief; do
-  for target in "$claude_skills" "$codex_skills"; do
+  for target in "$gemini_skills" "$claude_skills" "$codex_skills"; do
     [ -L "$target/$skill" ] || {
       echo "FAIL: $skill was not symlinked to $target by default" >&2
       exit 1
     }
   done
 done
-[ -L "$gemini_skills/decision-brief" ] || {
-  echo "FAIL: decision-brief was not symlinked to $gemini_skills by default" >&2
-  exit 1
-}
 [ -f "$claude_skills/code-sweep/references/cli-surface.md" ] || { echo "FAIL: code-sweep references/cli-surface.md did not resolve through the skill link" >&2; exit 1; }
 
 [ ! -e "$gemini_skills/polish-doc" ] || {
