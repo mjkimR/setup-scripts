@@ -1,7 +1,15 @@
 #!/usr/bin/env bash
 
-# Installs and syncs agent skills to their target agent configuration directories
-# based on each skill's meta.yaml definition.
+# Installs the global devkit tool and synchronizes its user-global agent assets.
+#
+# The agent skills and subagents live in the devkit monorepo (bundles
+# `essential` and `orchestrate-codex`); see docs/decisions/0021. This module
+# installs the devkit `tool` closure as an editable uv tool from a devkit
+# checkout, removes skill links that still point into this repository, and runs
+# the global sync through that tool's executable.
+#
+# Usage: install.sh
+#   DEVKIT_ROOT  devkit checkout (default: the sibling ../devkit of this repository)
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PROJECT_ROOT="$(cd "$SCRIPT_DIR/../../.." && pwd)"
@@ -15,263 +23,120 @@ else
   exit 1
 fi
 
-log_header "Installing / Syncing AI Agent Skills & CLIs (agentkit)"
-
-# Helper to check if a target is enabled in meta.yaml
-has_target() {
-  local meta_file="$1"
-  local target_name="$2"
-
-  if [ ! -f "$meta_file" ]; then
-    return 1
-  fi
-
-  awk -v target="$target_name" '
-    BEGIN { in_targets = 0; found = 0 }
-    /^[[:space:]]*targets:[[:space:]]*$/ { in_targets = 1; next }
-    /^[[:space:]]*[a-zA-Z0-9_]+:[[:space:]]*$/ { in_targets = 0 }
-    in_targets && $0 ~ "^[[:space:]]*-[[:space:]]*" target "([[:space:]]*#.*)?$" {
-      found = 1
-      exit
-    }
-    END { exit !found }
-  ' "$meta_file"
-}
-
-# Helper to extract a single top-level field value from meta.yaml
-get_meta_field() {
-  local meta_file="$1"
-  local field_name="$2"
-
-  if [ ! -f "$meta_file" ]; then
-    return 1
-  fi
-
-  awk -v field="$field_name" '
-    $1 ~ "^" field ":" {
-      sub("^" field ":[[:space:]]*", "")
-      sub(/[[:space:]]+$/, "")
-      print
-      exit
-    }
-  ' "$meta_file"
-}
-
-# Replace $dest with a symlink to $src. `ln -sfn` against a pre-existing real
-# directory would create the link INSIDE it and report success, so a real
-# directory is moved aside first instead of being silently kept.
-link_skill() { # link_skill <src> <dest> <label>
-  local src="$1" dest="$2" label="$3"
-  if [ -e "$dest" ] && [ ! -L "$dest" ]; then
-    local backup="${dest}.bak"
-    if [ -e "$backup" ]; then
-      log_warn "  ↳ $dest is a real directory and $backup already exists; skipping ${label}. Resolve manually and re-run."
-      return 1
-    fi
-    mv "$dest" "$backup"
-    log_warn "  ↳ Pre-existing $dest moved to $backup"
-  fi
-  ln -sfn "$src" "$dest"
-  log_success "  ↳ Linked to ${label}: $dest"
-}
-
-# Collect all skill directories and metadata
-all_skill_dirs=()
-all_skill_names=()
-all_skill_descriptions=()
-all_skill_defaults=()
-all_skill_hiddens=()
-
-while IFS= read -r dir; do
-  [ -d "$dir" ] && [ -f "${dir}/meta.yaml" ] || continue
-  clean_path="${dir%/}"
-  meta_file="${clean_path}/meta.yaml"
-  name=$(get_meta_field "$meta_file" "name")
-  if [ -z "$name" ]; then
-    name=$(basename "$clean_path")
-  fi
-  desc=$(get_meta_field "$meta_file" "description")
-  default_val=$(get_meta_field "$meta_file" "default")
-  if [ "$default_val" = "true" ]; then
-    default_val="true"
-  else
-    default_val="false"
-  fi
-  hidden_val=$(get_meta_field "$meta_file" "hidden")
-  if [ "$hidden_val" = "true" ]; then
-    hidden_val="true"
-  else
-    hidden_val="false"
-  fi
-
-  all_skill_dirs+=("$clean_path")
-  all_skill_names+=("$name")
-  all_skill_descriptions+=("$desc")
-  all_skill_defaults+=("$default_val")
-  all_skill_hiddens+=("$hidden_val")
-done < <(find "$SCRIPT_DIR" -mindepth 1 -maxdepth 1 -type d | sort)
-
-if [ ${#all_skill_dirs[@]} -eq 0 ]; then
-  log_warn "No skills found with meta.yaml in $SCRIPT_DIR."
-  exit 0
-fi
-
-selected_skill_paths=()
-
-if [ $# -gt 0 ]; then
-  case "$1" in
-    --all)
-      selected_skill_paths=("${all_skill_dirs[@]}")
-      ;;
-    -h|--help)
-      echo "Usage: $0 [--all | <skill-name> ...]"
-      echo ""
-      echo "Available skills in repository:"
-      for ((i=0; i<${#all_skill_names[@]}; i++)); do
-        if [ "${all_skill_hiddens[i]}" = "true" ]; then
-          continue
-        fi
-        printf "  - %-20s (default: %5s) %s\n" "${all_skill_names[i]}" "${all_skill_defaults[i]}" "${all_skill_descriptions[i]}"
-      done
-      exit 0
-      ;;
-    *)
-      for target_arg in "$@"; do
-        matched=0
-        for ((i=0; i<${#all_skill_names[@]}; i++)); do
-          if [ "${all_skill_names[i]}" = "$target_arg" ] || [ "$(basename "${all_skill_dirs[i]}")" = "$target_arg" ]; then
-            selected_skill_paths+=("${all_skill_dirs[i]}")
-            matched=1
-            break
-          fi
-        done
-        if [ "$matched" -eq 0 ]; then
-          log_warn "Skill '$target_arg' not found in $SCRIPT_DIR."
-        fi
-      done
-      ;;
-  esac
-elif [ -t 0 ] && [ -t 1 ]; then
-  # Interactive terminal -> Prompt user with multi_select_menu
-  menu_options=()
-  menu_defaults=()
-  visible_indices=()
-  for ((i=0; i<${#all_skill_names[@]}; i++)); do
-    if [ "${all_skill_hiddens[i]}" = "true" ]; then
-      continue
-    fi
-    visible_indices+=("$i")
-    if [ -n "${all_skill_descriptions[i]}" ]; then
-      menu_options+=("${all_skill_names[i]} - ${all_skill_descriptions[i]}")
-    else
-      menu_options+=("${all_skill_names[i]}")
-    fi
-    menu_defaults+=("${all_skill_defaults[i]}")
-  done
-
-  selected_indices=()
-  multi_select_menu "Select AI Agent skills to install/sync:" menu_options menu_defaults selected_indices
-
-  if [ ${#selected_indices[@]} -eq 0 ]; then
-    log_warn "No skills selected. Skipping skill synchronization."
+case "${1:-}" in
+  "") ;;
+  -h|--help)
+    echo "Usage: $0"
+    echo "  Installs the global devkit tool from \$DEVKIT_ROOT (default: ../devkit) and runs"
+    echo "  devkit add --global for essential:skills, essential:subagents and orchestrate-codex."
     exit 0
-  fi
+    ;;
+  *)
+    echo "Usage: $0  (takes no arguments; set DEVKIT_ROOT to choose the devkit checkout)" >&2
+    exit 64
+    ;;
+esac
 
-  for idx in "${selected_indices[@]}"; do
-    orig_idx="${visible_indices[idx]}"
-    selected_skill_paths+=("${all_skill_dirs[orig_idx]}")
-  done
-else
-  # Non-interactive without arguments -> install skills where default: true and not hidden
-  for ((i=0; i<${#all_skill_dirs[@]}; i++)); do
-    if [ "${all_skill_defaults[i]}" = "true" ] && [ "${all_skill_hiddens[i]}" != "true" ]; then
-      selected_skill_paths+=("${all_skill_dirs[i]}")
-    fi
-  done
-fi
+log_header "Installing the global devkit tool and agent assets"
 
-if [ ${#selected_skill_paths[@]} -eq 0 ]; then
-  log_warn "No skills to install."
-  exit 0
-fi
+DEVKIT_ROOT="${DEVKIT_ROOT:-$(dirname "$PROJECT_ROOT")/devkit}"
 
-log_info "Synchronizing ${#selected_skill_paths[@]} skill(s)..."
+# The devkit release `tool` closure (devkit-dist, devkit-agt, devkit-essential,
+# devkit-dispatch) with its in-repo dependencies, as editable checkouts. Keep in
+# step with workbench config/cli-tools.yaml. packages/devkit is devkit-agt.
+DEVKIT_OWNER="packages/devkit-dist"
+DEVKIT_WITH=(
+  packages/devkit-core
+  packages/devkit-cli
+  packages/devkit-advisory
+  packages/devkit
+  packages/devkit-essential
+  packages/devkit-dispatch
+)
 
-# Target destination directories
-ANTIGRAVITY_SKILLS_DIR="$HOME/.gemini/config/skills"
-CLAUDE_SKILLS_DIR="$HOME/.claude/skills"
-CODEX_SKILLS_DIR="$HOME/.codex/skills"
+# Selections the global sync adds, in order.
+GLOBAL_SELECTIONS=(essential:skills essential:subagents orchestrate-codex)
 
-for clean_skill_path in "${selected_skill_paths[@]}"; do
-  skill_name=$(basename "$clean_skill_path")
-  meta_file="${clean_skill_path}/meta.yaml"
-
-  log_info "Processing skill: ${BOLD}${skill_name}${NC}"
-
-  # 1. Antigravity Target
-  if has_target "$meta_file" "antigravity"; then
-    mkdir -p "$ANTIGRAVITY_SKILLS_DIR"
-    link_skill "$clean_skill_path" "$ANTIGRAVITY_SKILLS_DIR/$skill_name" "Antigravity"
-  fi
-
-  # 2. Claude Code Target
-  if has_target "$meta_file" "claude"; then
-    mkdir -p "$CLAUDE_SKILLS_DIR"
-    link_skill "$clean_skill_path" "$CLAUDE_SKILLS_DIR/$skill_name" "Claude Code"
-  fi
-
-  # 3. Codex Target
-  if has_target "$meta_file" "codex"; then
-    mkdir -p "$CODEX_SKILLS_DIR"
-    link_skill "$clean_skill_path" "$CODEX_SKILLS_DIR/$skill_name" "Codex"
-  fi
-done
-
-echo ""
-
-# --- Skill CLIs ------------------------------------------------------------
-#
-# Skills are documentation; anything they need to *do* lives in a uv tool under
-# tools/. A PATH command is the only reference that resolves identically from
-# Claude Code, Codex and Antigravity, which install skills to three different
-# places. Only agentkit belongs to this installer; personal CLIs are opt-in.
+# Host skill directories that earlier versions of this module linked into.
+LEGACY_SKILL_DIRS=(
+  "$HOME/.gemini/config/skills"
+  "$HOME/.claude/skills"
+  "$HOME/.codex/skills"
+)
 
 if has_cmd uv; then
   UV_BIN="uv"
 elif [ -x "$HOME/.local/bin/uv" ]; then
   UV_BIN="$HOME/.local/bin/uv"
 else
-  UV_BIN=""
+  log_error "uv not found. Install uv first (setup.sh --terminal), then re-run this module."
+  exit 1
 fi
 
-for tool_dir in "$PROJECT_ROOT"/tools/agentkit/; do
-  [ -f "${tool_dir}pyproject.toml" ] || continue
-  tool_name="$(basename "${tool_dir%/}")"
-
-  log_info "Installing skill CLI via uv tool: ${BOLD}${tool_name}${NC}"
-
-  if [ -z "$UV_BIN" ]; then
-    log_warn "  ↳ uv not found. Skipping — install uv first, then re-run this module."
-    log_warn "    Without it, the commit skills will refuse to run."
-    continue
-  fi
-
-  # --editable so edits to this repository apply without reinstalling.
-  if install_output=$("$UV_BIN" tool install --force --editable "${tool_dir%/}" 2>&1); then
-    log_success "  ↳ Installed as an editable tool from: ${tool_dir%/}"
-  else
-    log_error "  ↳ uv tool install failed:"
-    printf '%s\n' "$install_output" | sed 's/^/        /' >&2
+for package in "$DEVKIT_OWNER" "${DEVKIT_WITH[@]}"; do
+  if [ ! -f "$DEVKIT_ROOT/$package/pyproject.toml" ]; then
+    log_error "devkit checkout not found: $DEVKIT_ROOT/$package/pyproject.toml is missing."
+    log_error "Clone devkit next to this repository or set DEVKIT_ROOT, then re-run."
+    exit 1
   fi
 done
 
-if [ -n "$UV_BIN" ]; then
-  case ":$PATH:" in
-    *":$HOME/.local/bin:"*) ;;
-    *) log_warn "\$HOME/.local/bin is not on PATH. Run: $UV_BIN tool update-shell" ;;
-  esac
+# 1. Install the tool. --editable so devkit checkout edits apply without reinstalling.
+install_args=(tool install --force --editable "$DEVKIT_ROOT/$DEVKIT_OWNER")
+for package in "${DEVKIT_WITH[@]}"; do
+  install_args+=(--with-editable "$DEVKIT_ROOT/$package")
+done
+
+log_info "Installing devkit as a uv tool from: ${BOLD}${DEVKIT_ROOT}${NC}"
+if install_output=$("$UV_BIN" "${install_args[@]}" 2>&1); then
+  log_success "  ↳ Installed the editable devkit tool."
+else
+  log_error "  ↳ uv tool install failed:"
+  printf '%s\n' "$install_output" | sed 's/^/        /' >&2
+  exit 1
 fi
 
-echo ""
+if ! tool_bin_dir="$("$UV_BIN" tool dir --bin)" || [ -z "$tool_bin_dir" ]; then
+  log_error "Could not resolve the uv tool executable directory (uv tool dir --bin)."
+  exit 1
+fi
+DEVKIT_BIN="$tool_bin_dir/devkit"
+if [ ! -x "$DEVKIT_BIN" ]; then
+  log_error "The devkit executable is missing at $DEVKIT_BIN after installation."
+  exit 1
+fi
 
-log_success "Selected agent skills have been synchronized!"
+# 2. Remove skill links that still point into this repository. Only symlinks
+# whose target lies under modules/agents/skills/ are touched, so user skills,
+# real directories and devkit's own projections survive every re-run.
+legacy_prefix="$SCRIPT_DIR/"
+for skills_dir in "${LEGACY_SKILL_DIRS[@]}"; do
+  [ -d "$skills_dir" ] || continue
+  for entry in "$skills_dir"/*; do
+    [ -L "$entry" ] || continue
+    target="$(readlink "$entry")"
+    case "$target" in
+      "$legacy_prefix"*)
+        rm -- "$entry"
+        log_info "  ↳ Removed legacy skill link: $entry"
+        ;;
+    esac
+  done
+done
+
+# 3. Synchronize the user-global assets through the installed tool.
+for selection in "${GLOBAL_SELECTIONS[@]}"; do
+  log_info "devkit add --global ${BOLD}${selection}${NC}"
+  if ! "$DEVKIT_BIN" add --global "$selection"; then
+    log_error "  ↳ devkit add --global $selection failed."
+    exit 1
+  fi
+done
+
+case ":$PATH:" in
+  *":$tool_bin_dir:"*) ;;
+  *) log_warn "$tool_bin_dir is not on PATH. Run: $UV_BIN tool update-shell" ;;
+esac
+
+echo ""
+log_success "The global devkit tool and agent assets are synchronized."

@@ -1,8 +1,0 @@
-name: code-sweep
-description: Sweeps a repository for AI-era debt across MCP tool and CLI command surfaces, code cleanup, performance, tests, and docs
-default: true
-
-targets:
-  - antigravity
-  - claude
-  - codex

@@ -1,6 +1,6 @@
 # 20. Remove standalone devkit executable alias from agentkit
 
-- **Status**: Accepted
+- **Status**: Superseded by [0021](./0021-retire-agentkit-for-the-global-devkit-tool.md)
 - **Amends**: [0019](0019-consolidate-devkit-into-agentkit.md)
 
 ## Context

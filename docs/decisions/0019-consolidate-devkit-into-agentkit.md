@@ -1,6 +1,6 @@
 # 19. Consolidate devkit into agentkit
 
-- **Status**: Accepted
+- **Status**: Superseded by [0021](./0021-retire-agentkit-for-the-global-devkit-tool.md)
 - **Amends**: [0014](0014-personal-developer-cli.md)
 
 ## Context

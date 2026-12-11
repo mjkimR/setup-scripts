@@ -120,14 +120,14 @@ scripts_env=(
 options_agent=(
   "Install Gemini global instructions (Gemini CLI & Antigravity)"
   "Configure Codex permissions (workspace .git & global uv cache)"
-  "Sync AI Agent skills & agentkit CLI (Antigravity, Claude Code, Codex)"
+  "Install the global devkit tool & agent assets (Antigravity, Claude Code, Codex)"
   "Install agent notification hooks (Claude Code & Codex, macOS only)"
 )
 
 defaults_agent=(
   "true"  # Gemini global instructions
   "true"  # Codex permissions, only when config.toml exists
-  "true"  # Agent skills
+  "true"  # Global devkit tool and agent assets
   "false" # Agent notification hooks
 )
 
@@ -141,7 +141,7 @@ scripts_agent=(
 if [ -z "$MODE" ]; then
   categories=(
     "🛠️  Development Environment (Git, Node/NVM, UV, Zsh, VS Code)"
-    "🤖 AI Agent Ecosystem (Instructions, Permissions, Skills & agentkit CLI, Hooks)"
+    "🤖 AI Agent Ecosystem (Instructions, Permissions, devkit Assets, Hooks)"
     "🚀 Full Setup (Environment + AI Agents)"
     "❌ Exit"
   )

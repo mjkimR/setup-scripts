@@ -27,8 +27,6 @@ and consult it before making changes there.
 
 - Put shared Bash primitives in `lib/`, tool-specific setup in `modules/`, and
   reusable executable CLI behavior in `tools/`.
-- Agent skill files are workflow documentation; executable behavior belongs in
-  a CLI rather than `SKILL.md`.
 - Keep installers safe to re-run. Detect existing state, preserve unrelated
   user configuration, and back up files before destructive replacement.
 - Derive paths from `BASH_SOURCE[0]`, quote paths and expansions, and handle
@@ -36,8 +34,8 @@ and consult it before making changes there.
 - The module arrays in `setup.sh` (`options_env`, `defaults_env`, `scripts_env`
   and `options_agent`, `defaults_agent`, `scripts_agent`) are positional. Update
   all three together when changing module registration.
-- Agent skills declare `default: true` or `false` in `meta.yaml` to govern default
-  selection in interactive and non-interactive installations.
+- Agent skills and subagents live in the devkit monorepo; `modules/agents/skills`
+  only installs the global devkit tool and runs its global sync (ADR 0021).
 - Respect existing ADRs and add one for significant, durable architecture
   decisions.
 

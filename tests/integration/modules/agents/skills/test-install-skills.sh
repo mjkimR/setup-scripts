@@ -1,157 +1,114 @@
 #!/usr/bin/env bash
 
+# The agent asset module installs the global devkit tool and runs its global
+# sync. uv and devkit are stubs; every effect stays inside a temporary HOME.
+
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PROJECT_ROOT="$(cd "$SCRIPT_DIR/../../../../.." && pwd)"
 INSTALLER="$PROJECT_ROOT/modules/agents/skills/install.sh"
+LEGACY_SKILLS="$PROJECT_ROOT/modules/agents/skills"
 
-test_root=$(mktemp -d "${TMPDIR:-/tmp}/agentkit-skills-test.XXXXXX")
+test_root=$(mktemp -d "${TMPDIR:-/tmp}/devkit-global-test.XXXXXX")
 trap 'rm -rf -- "$test_root"' EXIT
 
 test_home="$test_root/home"
-mkdir -p "$test_home"
+stub_bin="$test_root/stub-bin"
+tool_bin="$test_home/.local/bin"
+devkit_root="$test_root/devkit"
+calls="$test_root/calls"
+mkdir -p "$test_home" "$stub_bin" "$tool_bin"
+
+fail() { echo "FAIL: $*" >&2; exit 1; }
+
+for package in devkit-dist devkit-core devkit-cli devkit-advisory devkit devkit-essential devkit-dispatch; do
+  mkdir -p "$devkit_root/packages/$package"
+  printf '[project]\nname = "%s"\n' "$package" >"$devkit_root/packages/$package/pyproject.toml"
+done
+
+# devkit stub: records its arguments; DEVKIT_STUB_EXIT forces a failure.
+cat >"$stub_bin/devkit-stub" <<STUB
+#!/bin/sh
+printf 'devkit %s\n' "\$*" >>"$calls"
+exit "\${DEVKIT_STUB_EXIT:-0}"
+STUB
+chmod +x "$stub_bin/devkit-stub"
+
+# uv stub: records calls; `tool install` places the devkit stub in the tool bin dir.
+cat >"$stub_bin/uv" <<STUB
+#!/bin/sh
+printf 'uv %s\n' "\$*" >>"$calls"
+if [ "\$1 \$2" = "tool dir" ]; then
+  printf '%s\n' "$tool_bin"
+  exit 0
+fi
+if [ "\$1 \$2" = "tool install" ]; then
+  [ "\${UV_STUB_EXIT:-0}" -eq 0 ] || exit "\$UV_STUB_EXIT"
+  cp "$stub_bin/devkit-stub" "$tool_bin/devkit"
+fi
+exit 0
+STUB
+chmod +x "$stub_bin/uv"
 
 run_installer() {
-  HOME="$test_home" PATH="/usr/bin:/bin" bash "$INSTALLER" "$@" >"$test_root/install.out" 2>&1
+  : >"$calls"
+  HOME="$test_home" PATH="$stub_bin:/usr/bin:/bin" DEVKIT_ROOT="${STUB_DEVKIT_ROOT:-$devkit_root}" \
+    bash "$INSTALLER" "$@" >"$test_root/install.out" 2>&1
 }
 
-# 1. Non-interactive default run: should only install default: true skills
-run_installer
-
+# Legacy state: links into this repository (dangling once the skills are gone),
+# a foreign link and a real directory.
 gemini_skills="$test_home/.gemini/config/skills"
 claude_skills="$test_home/.claude/skills"
 codex_skills="$test_home/.codex/skills"
+mkdir -p "$gemini_skills" "$claude_skills" "$codex_skills" "$test_root/elsewhere/mine" "$codex_skills/local-skill"
+ln -s "$LEGACY_SKILLS/orchestrate-codex" "$gemini_skills/orchestrate-codex"
+ln -s "$LEGACY_SKILLS/code-sweep" "$claude_skills/code-sweep"
+ln -s "$LEGACY_SKILLS/research-req" "$codex_skills/research-req"
+ln -s "$test_root/elsewhere/mine" "$claude_skills/mine"
 
-for skill in code-sweep decision-brief; do
-  for target in "$gemini_skills" "$claude_skills" "$codex_skills"; do
-    [ -L "$target/$skill" ] || {
-      echo "FAIL: $skill was not symlinked to $target by default" >&2
-      exit 1
-    }
-  done
+# 1. Default run: install, clean up, then sync the three selections in order.
+run_installer || { cat "$test_root/install.out" >&2; fail "installer failed"; }
+
+install_line="$(grep '^uv tool install' "$calls")" || fail "uv tool install was not called"
+expected="uv tool install --force --editable $devkit_root/packages/devkit-dist"
+for package in devkit-core devkit-cli devkit-advisory devkit devkit-essential devkit-dispatch; do
+  expected+=" --with-editable $devkit_root/packages/$package"
 done
-[ -f "$claude_skills/code-sweep/references/cli-surface.md" ] || { echo "FAIL: code-sweep references/cli-surface.md did not resolve through the skill link" >&2; exit 1; }
+[ "$install_line" = "$expected" ] || fail "unexpected install command: $install_line"
 
-[ ! -e "$gemini_skills/polish-doc" ] || {
-  echo "FAIL: polish-doc was installed despite default: false" >&2
-  exit 1
-}
+grep '^devkit ' "$calls" >"$test_root/devkit-calls" || true
+printf '%s\n' \
+  "devkit add --global essential:skills" \
+  "devkit add --global essential:subagents" \
+  "devkit add --global orchestrate-codex" >"$test_root/expected-devkit"
+cmp -s "$test_root/devkit-calls" "$test_root/expected-devkit" ||
+  fail "unexpected devkit calls: $(cat "$test_root/devkit-calls")"
 
-# 2. Selective run: install specific skill
-for skill in research-req research-review; do
-  for target in "$claude_skills" "$codex_skills"; do
-    [ ! -e "$target/$skill" ] || {
-      echo "FAIL: $skill was installed despite default: false" >&2
-      exit 1
-    }
-  done
+for link in "$gemini_skills/orchestrate-codex" "$claude_skills/code-sweep" "$codex_skills/research-req"; do
+  [ ! -L "$link" ] || fail "legacy link $link was not removed"
 done
+[ -L "$claude_skills/mine" ] || fail "a foreign skill link was removed"
+[ -d "$codex_skills/local-skill" ] || fail "a real skill directory was removed"
 
-run_installer polish-doc
+# 2. A re-run with nothing left to clean up syncs again.
+run_installer || { cat "$test_root/install.out" >&2; fail "re-run failed"; }
+[ "$(grep -c '^devkit add --global' "$calls")" -eq 3 ] || fail "re-run did not sync again"
+[ -L "$claude_skills/mine" ] || fail "a re-run removed a foreign skill link"
 
-[ -L "$gemini_skills/polish-doc" ] || {
-  echo "FAIL: polish-doc was not installed when explicitly requested" >&2
-  exit 1
-}
-rm "$gemini_skills/polish-doc"
-
-# Codex orchestration belongs only to the Antigravity sender, including repeat sync.
-[ ! -e "$gemini_skills/orchestrate-codex" ] || {
-  echo "FAIL: orchestrate-codex was installed despite default: false" >&2
-  exit 1
-}
-run_installer orchestrate-codex
-run_installer orchestrate-codex
-[ -L "$gemini_skills/orchestrate-codex" ] &&
-  cmp -s "$PROJECT_ROOT/modules/agents/skills/orchestrate-codex/SKILL.md" \
-    "$gemini_skills/orchestrate-codex/SKILL.md" || {
-  echo "FAIL: orchestrate-codex was not linked intact to Antigravity" >&2
-  exit 1
-}
-for target in "$claude_skills" "$codex_skills"; do
-  [ ! -e "$target/orchestrate-codex" ] || {
-    echo "FAIL: orchestrate-codex was installed for an unsupported target" >&2
-    exit 1
-  }
-done
-
-
-# Research skills must expose host policy files through selective installation,
-# including after a repeat sync. All effects remain inside the temporary HOME.
-run_installer research-req research-review
-run_installer research-req research-review
-for skill in research-req research-review; do
-  source_skill="$PROJECT_ROOT/modules/agents/skills/$skill"
-  for target in "$claude_skills" "$codex_skills"; do
-    [ -L "$target/$skill" ] &&
-      cmp -s "$source_skill/SKILL.md" "$target/$skill/SKILL.md" &&
-      cmp -s "$source_skill/agents/openai.yaml" "$target/$skill/agents/openai.yaml" || {
-      echo "FAIL: $skill installation did not preserve the skill and nested host policy" >&2
-      exit 1
-    }
-  done
-  [ ! -e "$gemini_skills/$skill" ] || {
-    echo "FAIL: $skill was installed for an unsupported target" >&2
-    exit 1
-  }
-done
-
-# review-triage is opt-in across all three hosts and preserves its host policy.
-for target in "$gemini_skills" "$claude_skills" "$codex_skills"; do
-  [ ! -e "$target/review-triage" ] || {
-    echo "FAIL: review-triage was installed despite default: false" >&2
-    exit 1
-  }
-done
-run_installer review-triage
-run_installer review-triage
-review_triage_src="$PROJECT_ROOT/modules/agents/skills/review-triage"
-for target in "$gemini_skills" "$claude_skills" "$codex_skills"; do
-  [ -L "$target/review-triage" ] &&
-    cmp -s "$review_triage_src/SKILL.md" "$target/review-triage/SKILL.md" &&
-    cmp -s "$review_triage_src/agents/openai.yaml" "$target/review-triage/agents/openai.yaml" || {
-    echo "FAIL: review-triage installation did not preserve the skill and host policy" >&2
-    exit 1
-  }
-done
-
-# 3. Full install run with --all
-run_installer --all
-
-[ -L "$gemini_skills/polish-doc" ] || {
-  echo "FAIL: polish-doc was not installed with --all" >&2
-  exit 1
-}
-
-# 4. Backup behavior: if a real directory already exists, it is moved aside to .bak
-unlink "$gemini_skills/polish-doc" 2>/dev/null || rm -f "$gemini_skills/polish-doc"
-mkdir -p "$gemini_skills/polish-doc"
-printf '%s\n' 'local custom skill' >"$gemini_skills/polish-doc/SKILL.md"
-
-run_installer polish-doc
-
-[ -d "${gemini_skills}/polish-doc.bak" ] || {
-  echo "FAIL: installer did not back up the existing real directory" >&2
-  exit 1
-}
-
-[ -L "$gemini_skills/polish-doc" ] || {
-  echo "FAIL: installer did not replace real directory with symlink" >&2
-  exit 1
-}
-
-# Personal tools must not be pulled in by the agent skill installer.
-mkdir -p "$test_home/.local/bin"
-cat > "$test_home/.local/bin/uv" <<'STUB'
-#!/bin/sh
-printf '%s\n' "$*" >> "$HOME/uv-calls"
-STUB
-chmod +x "$test_home/.local/bin/uv"
-run_installer
-if ! grep -q 'tools/agentkit' "$test_home/uv-calls" || grep -q 'tools/devkit' "$test_home/uv-calls"; then
-  echo "FAIL: skill CLI installation must include agentkit only" >&2
-  exit 1
+# 3. A missing devkit checkout stops before any install or sync.
+if STUB_DEVKIT_ROOT="$test_root/missing" run_installer; then
+  fail "a missing devkit checkout must fail the module"
 fi
+[ ! -s "$calls" ] || fail "a missing checkout still ran: $(cat "$calls")"
 
-echo "PASS: skills installer respects defaults, accepts specific selections, and backs up existing directories"
+# 4. A failed install stops before the sync; a failed sync fails the module.
+if UV_STUB_EXIT=1 run_installer; then fail "a failed uv tool install must fail the module"; fi
+if grep -q '^devkit ' "$calls"; then fail "the sync ran after a failed install"; fi
+if DEVKIT_STUB_EXIT=1 run_installer; then fail "a failed global sync must fail the module"; fi
+
+# 5. Arguments are rejected; per-skill selection is gone.
+if run_installer code-sweep; then fail "skill arguments must be rejected"; fi
+
+echo "PASS: agent module installs the devkit tool, removes only legacy links, and syncs the global assets"

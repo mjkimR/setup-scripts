@@ -17,7 +17,7 @@ the developer's configuration as part of these tests.
 bash tests/run-all.sh                # all shell and Python tests
 bash tests/run-all.sh '' unit        # all tool unit tests
 bash tests/run-all.sh '' integration # shell + tool integration
-bash tests/run-all.sh agentkit unit  # one tool's unit tests
+bash tests/run-all.sh clipkit unit   # one tool's unit tests
 bash tests/run-all.sh terminal       # focused installer integration
 ./check.sh --check                   # formatting, lint, and all tests
 ```

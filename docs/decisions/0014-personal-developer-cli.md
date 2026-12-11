@@ -1,7 +1,8 @@
 # 14. Keep personal developer utilities separate from agentkit
 
 - **Date**: 2026-09-16
-- **Status**: Accepted
+- **Status**: Accepted, amended by [0019](./0019-consolidate-devkit-into-agentkit.md) and
+  [0021](./0021-retire-agentkit-for-the-global-devkit-tool.md)
 
 ## Context
 

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 
 # Runs every test in the repository: the shell suites that cover installers and
-# hooks, and the pytest suite that covers the agentkit package.
+# hooks, and the pytest suite of each Python tool under tools/.
 #
 # Usage: tests/run-all.sh [pattern] [unit|integration|all]
 #   pattern  substring; only suites whose name contains it are run
@@ -46,7 +46,7 @@ done < <(find "$TESTS_DIR" -name 'test-*.sh' -type f | sort)
 for package_dir in "$PROJECT_ROOT"/tools/*/; do
   package="$(basename "$package_dir")"
   suite="$package_dir/tests"
-  [ -d "$suite" ] || continue
+  [ -f "$package_dir/pyproject.toml" ] && [ -d "$suite" ] || continue
   matches "tools/$package" || continue
 
   test_args=()
