@@ -27,7 +27,6 @@ agentkit git summary                          working tree overview
 agentkit scratch path|onboard|clean           per-repo scratch space for agent working files
 agentkit devkit copy-diff                     export staged diff to temp file & copy to clipboard
 agentkit devkit prompt commit|review          generate commit message or code review prompt
-devkit copy-diff|prompt                       standalone CLI alias (installed alongside agentkit)
 ```
 
 ## Codex models and run status
@@ -127,16 +126,16 @@ one unit at a time.
 ## Developer utilities (devkit)
 
 Personal developer utilities for sharing Git changes with an AI chat.
-Available via `agentkit devkit` or directly as `devkit`:
+Available via `agentkit devkit`:
 
 ```bash
-devkit copy-diff                         # staged diff file, copied as a macOS attachment
-devkit copy-diff feature --head          # tracked staged + unstaged changes, feature.txt
-devkit copy-diff --last --no-copy         # latest commit to a file; print its path
-devkit prompt commit -l Korean           # copy a commit-message prompt
-devkit prompt review -l Korean           # copy a staged review prompt
-devkit prompt review --last --stdout     # print a prompt without clipboard access
-devkit prompt review --head --exclude uv.lock --stdout
+agentkit devkit copy-diff                         # staged diff file, copied as a macOS attachment
+agentkit devkit copy-diff feature --head          # tracked staged + unstaged changes, feature.txt
+agentkit devkit copy-diff --last --no-copy         # latest commit to a file; print its path
+agentkit devkit prompt commit -l Korean           # copy a commit-message prompt
+agentkit devkit prompt review -l Korean           # copy a staged review prompt
+agentkit devkit prompt review --last --stdout     # print a prompt without clipboard access
+agentkit devkit prompt review --head --exclude uv.lock --stdout
 ```
 
 All commands read from the repository root. Untracked files are omitted; stage intended

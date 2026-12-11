@@ -100,7 +100,3 @@ def commit(language, stdout, exclude):
 def review(head, last, exclude, language, stdout):
     """Generate a review prompt (staged by default)."""
     emit_prompt(CODE_REVIEW_PROMPT_TEMPLATE, language, patch(head, last, exclude), stdout)
-
-
-def main():
-    cli()

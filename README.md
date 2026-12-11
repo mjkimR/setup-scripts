@@ -121,13 +121,12 @@ click-to-focus, hook trust, backups, and troubleshooting.
 
 ## Personal developer CLI
 
-`devkit` prepares diff attachments and prompts for manual AI chats. It is installed
-alongside AgentKit (`uv tool install --editable tools/agentkit`):
+`agentkit devkit` prepares diff attachments and prompts for manual AI chats. It is installed
+with AgentKit (`uv tool install --editable tools/agentkit`):
 
 ```sh
-devkit copy-diff
-devkit prompt review --last -l Korean
-# or: agentkit devkit copy-diff
+agentkit devkit copy-diff
+agentkit devkit prompt review --last -l Korean
 ```
 
 See [AgentKit developer utilities](tools/agentkit/README.md#developer-utilities-devkit) for options and clipboard support.
