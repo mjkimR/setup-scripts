@@ -31,6 +31,10 @@ for skill in code-sweep decision-brief; do
     }
   done
 done
+[ -L "$gemini_skills/decision-brief" ] || {
+  echo "FAIL: decision-brief was not symlinked to $gemini_skills by default" >&2
+  exit 1
+}
 [ -f "$claude_skills/code-sweep/references/cli-surface.md" ] || { echo "FAIL: code-sweep references/cli-surface.md did not resolve through the skill link" >&2; exit 1; }
 
 [ ! -e "$gemini_skills/polish-doc" ] || {

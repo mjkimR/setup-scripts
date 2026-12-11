@@ -3,5 +3,6 @@ description: Lays out pending decisions with a recommendation for each, comparin
 default: true
 
 targets:
+  - antigravity
   - claude
   - codex
