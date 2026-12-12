@@ -22,9 +22,17 @@ mkdir -p "$test_home" "$stub_bin" "$tool_bin"
 
 fail() { echo "FAIL: $*" >&2; exit 1; }
 
-for package in devkit-dist devkit-core devkit-cli devkit-advisory devkit devkit-essential devkit-dispatch; do
-  mkdir -p "$devkit_root/packages/$package"
-  printf '[project]\nname = "%s"\n' "$package" >"$devkit_root/packages/$package/pyproject.toml"
+devkit_packages=(
+  libs/devkit-core
+  libs/devkit-cli
+  libs/devkit-advisory
+  packages/devkit-agt
+  bundles/devkit-essential
+  extensions/devkit-dispatch
+)
+for package in packages/devkit-dist "${devkit_packages[@]}"; do
+  mkdir -p "$devkit_root/$package"
+  printf '[project]\nname = "%s"\n' "${package##*/}" >"$devkit_root/$package/pyproject.toml"
 done
 
 # devkit stub: records its arguments; DEVKIT_STUB_EXIT forces a failure.
@@ -73,8 +81,8 @@ run_installer || { cat "$test_root/install.out" >&2; fail "installer failed"; }
 
 install_line="$(grep '^uv tool install' "$calls")" || fail "uv tool install was not called"
 expected="uv tool install --force --editable $devkit_root/packages/devkit-dist"
-for package in devkit-core devkit-cli devkit-advisory devkit devkit-essential devkit-dispatch; do
-  expected+=" --with-editable $devkit_root/packages/$package"
+for package in "${devkit_packages[@]}"; do
+  expected+=" --with-editable $devkit_root/$package"
 done
 [ "$install_line" = "$expected" ] || fail "unexpected install command: $install_line"
 

@@ -43,15 +43,16 @@ DEVKIT_ROOT="${DEVKIT_ROOT:-$(dirname "$PROJECT_ROOT")/devkit}"
 
 # The devkit release `tool` closure (devkit-dist, devkit-agt, devkit-essential,
 # devkit-dispatch) with its in-repo dependencies, as editable checkouts. Keep in
-# step with workbench config/cli-tools.yaml. packages/devkit is devkit-agt.
+# step with workbench config/cli-tools.yaml. Paths follow the devkit 0.2.0
+# workspace layout (libs/, packages/, bundles/, extensions/).
 DEVKIT_OWNER="packages/devkit-dist"
 DEVKIT_WITH=(
-  packages/devkit-core
-  packages/devkit-cli
-  packages/devkit-advisory
-  packages/devkit
-  packages/devkit-essential
-  packages/devkit-dispatch
+  libs/devkit-core
+  libs/devkit-cli
+  libs/devkit-advisory
+  packages/devkit-agt
+  bundles/devkit-essential
+  extensions/devkit-dispatch
 )
 
 # Selections the global sync adds, in order.
